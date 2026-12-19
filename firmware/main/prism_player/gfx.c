@@ -419,7 +419,7 @@ void gfx_render_hud(uint16_t *fb, const hud_info_t *info) {
     /* Bottom info card */
     gfx_fill_round_rect_aa(fb, 36, 364, 408, 86, 16, gfx_rgb565(14, 18, 28), 215);
 
-    char clip_line[48];
+    char clip_line[64];
     if (info->clip_name && info->clip_name[0] && info->clip_count > 0) {
         snprintf(clip_line, sizeof(clip_line), "[%d/%d] %.26s",
                  info->clip_index + 1, info->clip_count, info->clip_name);
