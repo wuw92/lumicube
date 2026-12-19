@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LumiCube V1 · 网页一键刷机安装器</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    :root {
+      --bg: #07090f;
+      --card: #111622;
+      --border: #232c42;
+      --text: #eef3fb;
+      --muted: #93a1b8;
+      --accent: #4fd1ff;
+      --accent2: #8a6bff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(circle at 50% 0%, #15213a 0%, var(--bg) 56%);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      padding: 36px 18px 64px;
+    }
+    main { width: 100%; max-width: 740px; }
+    .hero { text-align: center; margin-bottom: 28px; }
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      background: rgba(79, 209, 255, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(79, 209, 255, 0.35);
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0 0 8px; font-size: 34px; font-weight: 700; }
+    .subtitle { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.65; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 18px;
+    }
+    .flash-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      text-align: center;
+    }
+    esp-web-install-button {
+      --esp-tools-button-color: #4fd1ff;
+      --esp-tools-button-text-color: #06111c;
+    }
+    .btn-fallback {
+      display: inline-block;
+      padding: 12px 28px;
+      border-radius: 10px;
+      border: none;
+      background: linear-gradient(135deg, var(--accent), #2fb8f0);
+      color: #06111c;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .meta { font-size: 13px; color: var(--muted); }
+    .meta a { color: var(--accent); text-decoration: none; }
+    .meta a:hover { text-decoration: underline; }
+    h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
+    ul { margin: 0; padding-left: 18px; color: var(--muted); line-height: 1.85; font-size: 14px; }
+    li strong { color: var(--text); }
+    .warn {
+      font-size: 13px;
+      color: #f5ba4e;
+      background: rgba(245, 186, 78, 0.1);
+      border: 1px solid rgba(245, 186, 78, 0.3);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="hero">
+      <div class="badge">Waveshare ESP32-S3-Touch-AMOLED-2.16 · 40mm NPBS 棱镜</div>
+      <h1>LumiCube V1</h1>
+      <p class="subtitle">12.9 MB 大容量内部存储 · 流畅 .prism v1 放映引擎 · Wi-Fi 网页管理与纯前端素材转换器</p>
+    </div>
+
+    <section class="card flash-box">
+      <esp-web-install-button manifest="./manifest.json">
+        <button slot="activate" class="btn-fallback">连接 USB 并一键刷入 LumiCube V1</button>
+        <span slot="unsupported">请使用桌面端 Chrome / Edge 浏览器（支持 WebSerial）打开此页面。</span>
+        <span slot="not-allowed">WebSerial 仅支持 HTTPS 或 localhost 页面。</span>
+      </esp-web-install-button>
+      <div class="meta">
+        当前版本：<span id="ver">__VERSION__</span> ·
+        <a href="./merged-firmware.bin" download>下载合并固件 (merged-firmware.bin)</a> ·
+        <a href="https://github.com/wuw92/lumicube" target="_blank" rel="noopener">GitHub 源码</a>
+      </div>
+      <div class="warn">
+        如端口无法自动进入下载模式：按住板子上的 <strong>BOOT</strong> 键，再插上 USB-C，松开 BOOT 后点击上方按钮；刷完请重新插拔上电。
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>按键与交互速查</h2>
+      <ul>
+        <li><strong>KEY3（GPIO18）</strong>：短按切换下一段片源；长按 1 秒循环切换 <strong>棱镜·按键侧 / 棱镜·USB侧 / 直视模式</strong></li>
+        <li><strong>BOOT（GPIO0）</strong>：短按循环调节屏幕亮度（夜间 / 低 / 中 / 高）；长按 1.5 秒开关 <strong>Wi-Fi 管理模式</strong></li>
+        <li><strong>PWR 键</strong>：短按显示 / 隐藏状态浮层（3 秒自动消失）；长按 2 秒 <strong>AXP2101 真软关机</strong></li>
+        <li><strong>轻敲桌面 / 棱镜顶部（QMI8658）</strong>：单击切换下一段片源（可在网页调整灵敏度或关闭）</li>
+        <li><strong>触控（CST9220）</strong>：棱镜模式自动锁定防误触；直视模式支持左右滑动换片、单击看状态浮层</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Wi-Fi 网页管理与内置素材转换</h2>
+      <ul>
+        <li>长按 <strong>BOOT 1.5 秒</strong> 开启 Wi-Fi 管理：首次自动开启热点 <strong>LumiCube-XXXX</strong>（访问 <code>http://192.168.4.1</code>），配网后支持局域网 <code>http://lumicube.local</code>。</li>
+        <li>网页内可直接拖拽上传 <code>.prism</code> 片源，或直接拖入任意 <strong>PNG / JPG / MP4</strong> 实时加棱镜动效并一键编码上传播放。</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

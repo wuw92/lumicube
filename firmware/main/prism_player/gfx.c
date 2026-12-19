@@ -1,0 +1,497 @@
+#include "gfx.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+static inline uint16_t blend565(uint16_t bg, uint16_t fg, uint8_t a) {
+    if (a >= 252) return fg;
+    if (a <= 2) return bg;
+    uint32_t alpha = (uint32_t)(a + 4) >> 3; /* 0..32 */
+    uint32_t bg_rb = ((uint32_t)bg | ((uint32_t)bg << 16)) & 0x07E0F81Fu;
+    uint32_t fg_rb = ((uint32_t)fg | ((uint32_t)fg << 16)) & 0x07E0F81Fu;
+    uint32_t res = ((((fg_rb - bg_rb) * alpha) >> 5) + bg_rb) & 0x07E0F81Fu;
+    return (uint16_t)(res | (res >> 16));
+}
+
+void gfx_clear(uint16_t *fb) {
+    memset(fb, 0, (size_t)PANEL_WIDTH * PANEL_HEIGHT * sizeof(uint16_t));
+}
+
+void gfx_scale_brightness(uint16_t *fb, uint8_t factor) {
+    if (factor >= 252) return;
+    if (factor <= 2) {
+        gfx_clear(fb);
+        return;
+    }
+    uint32_t alpha = (uint32_t)(factor + 4) >> 3;
+    size_t n = (size_t)PANEL_WIDTH * PANEL_HEIGHT;
+    for (size_t i = 0; i < n; i++) {
+        uint16_t c = fb[i];
+        if (!c) continue;
+        uint32_t rb = ((uint32_t)c | ((uint32_t)c << 16)) & 0x07E0F81Fu;
+        uint32_t res = ((rb * alpha) >> 5) & 0x07E0F81Fu;
+        fb[i] = (uint16_t)(res | (res >> 16));
+    }
+}
+
+void gfx_blend_px(uint16_t *fb, int x, int y, uint16_t color, uint8_t alpha) {
+    if ((unsigned)x >= PANEL_WIDTH || (unsigned)y >= PANEL_HEIGHT || alpha == 0) return;
+    size_t idx = (size_t)y * PANEL_WIDTH + (size_t)x;
+    fb[idx] = blend565(fb[idx], color, alpha);
+}
+
+void gfx_fill_circle_aa(uint16_t *fb, float cx, float cy, float r, uint16_t color, uint8_t alpha) {
+    if (r <= 0.2f || alpha == 0) return;
+    int x0 = (int)floorf(cx - r - 1.5f);
+    int x1 = (int)ceilf(cx + r + 1.5f);
+    int y0 = (int)floorf(cy - r - 1.5f);
+    int y1 = (int)ceilf(cy + r + 1.5f);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= PANEL_WIDTH) x1 = PANEL_WIDTH - 1;
+    if (y1 >= PANEL_HEIGHT) y1 = PANEL_HEIGHT - 1;
+
+    float r_in = r - 1.0f;
+    float r_out = r + 0.8f;
+    float r_in2 = (r_in > 0.0f) ? (r_in * r_in) : 0.0f;
+    float r_out2 = r_out * r_out;
+
+    for (int y = y0; y <= y1; y++) {
+        float dy = ((float)y + 0.5f) - cy;
+        float dy2 = dy * dy;
+        uint16_t *row = fb + (size_t)y * PANEL_WIDTH;
+        for (int x = x0; x <= x1; x++) {
+            float dx = ((float)x + 0.5f) - cx;
+            float d2 = dx * dx + dy2;
+            if (d2 >= r_out2) continue;
+            if (d2 <= r_in2) {
+                row[x] = (alpha >= 252) ? color : blend565(row[x], color, alpha);
+            } else {
+                float d = sqrtf(d2);
+                float cov = (r_out - d) / (r_out - r_in);
+                if (cov > 1.0f) cov = 1.0f;
+                if (cov > 0.0f) {
+                    row[x] = blend565(row[x], color, (uint8_t)(cov * (float)alpha));
+                }
+            }
+        }
+    }
+}
+
+void gfx_fill_round_rect_aa(uint16_t *fb, float x, float y, float w, float h, float r, uint16_t color, uint8_t alpha) {
+    if (w <= 0.5f || h <= 0.5f || alpha == 0) return;
+    if (r > w * 0.5f) r = w * 0.5f;
+    if (r > h * 0.5f) r = h * 0.5f;
+
+    int x0 = (int)floorf(x - 1.0f);
+    int x1 = (int)ceilf(x + w + 1.0f);
+    int y0 = (int)floorf(y - 1.0f);
+    int y1 = (int)ceilf(y + h + 1.0f);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= PANEL_WIDTH) x1 = PANEL_WIDTH - 1;
+    if (y1 >= PANEL_HEIGHT) y1 = PANEL_HEIGHT - 1;
+
+    float cx = x + w * 0.5f;
+    float cy = y + h * 0.5f;
+    float hw = w * 0.5f - r;
+    float hh = h * 0.5f - r;
+
+    for (int py = y0; py <= y1; py++) {
+        float dy = fabsf(((float)py + 0.5f) - cy) - hh;
+        float qy = dy > 0.0f ? dy : 0.0f;
+        uint16_t *row = fb + (size_t)py * PANEL_WIDTH;
+        for (int px = x0; px <= x1; px++) {
+            float dx = fabsf(((float)px + 0.5f) - cx) - hw;
+            float qx = dx > 0.0f ? dx : 0.0f;
+            float dist = sqrtf(qx * qx + qy * qy) - r;
+            if (dist >= 0.8f) continue;
+            if (dist <= -0.8f) {
+                row[px] = (alpha >= 252) ? color : blend565(row[px], color, alpha);
+            } else {
+                float cov = (0.8f - dist) / 1.6f;
+                if (cov > 1.0f) cov = 1.0f;
+                if (cov > 0.0f) {
+                    row[px] = blend565(row[px], color, (uint8_t)(cov * (float)alpha));
+                }
+            }
+        }
+    }
+}
+
+void gfx_draw_line_aa(uint16_t *fb, float x0, float y0, float x1, float y1, float half_w, uint16_t color, uint8_t alpha) {
+    if (alpha == 0) return;
+    float minx = (x0 < x1 ? x0 : x1) - half_w - 2.0f;
+    float maxx = (x0 > x1 ? x0 : x1) + half_w + 2.0f;
+    float miny = (y0 < y1 ? y0 : y1) - half_w - 2.0f;
+    float maxy = (y0 > y1 ? y0 : y1) + half_w + 2.0f;
+
+    int ix0 = (int)floorf(minx); if (ix0 < 0) ix0 = 0;
+    int ix1 = (int)ceilf(maxx);  if (ix1 >= PANEL_WIDTH) ix1 = PANEL_WIDTH - 1;
+    int iy0 = (int)floorf(miny); if (iy0 < 0) iy0 = 0;
+    int iy1 = (int)ceilf(maxy);  if (iy1 >= PANEL_HEIGHT) iy1 = PANEL_HEIGHT - 1;
+
+    float vx = x1 - x0, vy = y1 - y0;
+    float len2 = vx * vx + vy * vy;
+    float inv_len2 = (len2 > 1e-4f) ? (1.0f / len2) : 0.0f;
+
+    for (int py = iy0; py <= iy1; py++) {
+        float fy = (float)py + 0.5f - y0;
+        uint16_t *row = fb + (size_t)py * PANEL_WIDTH;
+        for (int px = ix0; px <= ix1; px++) {
+            float fx = (float)px + 0.5f - x0;
+            float t = (fx * vx + fy * vy) * inv_len2;
+            if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
+            float dx = fx - vx * t;
+            float dy = fy - vy * t;
+            float d = sqrtf(dx * dx + dy * dy);
+            if (d >= half_w + 1.0f) continue;
+            if (d <= half_w - 0.5f) {
+                row[px] = blend565(row[px], color, alpha);
+            } else {
+                float cov = (half_w + 1.0f - d) / 1.5f;
+                if (cov > 1.0f) cov = 1.0f;
+                if (cov > 0.0f) {
+                    row[px] = blend565(row[px], color, (uint8_t)(cov * (float)alpha));
+                }
+            }
+        }
+    }
+}
+
+/* Compact 5x7 ASCII font (printable 0x20..0x7E) */
+static const uint8_t s_font5x7[95][5] = {
+    {0x00,0x00,0x00,0x00,0x00}, /* ' ' */
+    {0x00,0x00,0x5F,0x00,0x00}, /* '!' */
+    {0x00,0x07,0x00,0x07,0x00}, /* '"' */
+    {0x14,0x7F,0x14,0x7F,0x14}, /* '#' */
+    {0x24,0x2A,0x7F,0x2A,0x12}, /* '$' */
+    {0x23,0x13,0x08,0x64,0x62}, /* '%' */
+    {0x36,0x49,0x55,0x22,0x50}, /* '&' */
+    {0x00,0x05,0x03,0x00,0x00}, /* ''' */
+    {0x00,0x1C,0x22,0x41,0x00}, /* '(' */
+    {0x00,0x41,0x22,0x1C,0x00}, /* ')' */
+    {0x14,0x08,0x3E,0x08,0x14}, /* '*' */
+    {0x08,0x08,0x3E,0x08,0x08}, /* '+' */
+    {0x00,0x50,0x30,0x00,0x00}, /* ',' */
+    {0x08,0x08,0x08,0x08,0x08}, /* '-' */
+    {0x00,0x60,0x60,0x00,0x00}, /* '.' */
+    {0x20,0x10,0x08,0x04,0x02}, /* '/' */
+    {0x3E,0x51,0x49,0x45,0x3E}, /* '0' */
+    {0x00,0x42,0x7F,0x40,0x00}, /* '1' */
+    {0x42,0x61,0x51,0x49,0x46}, /* '2' */
+    {0x21,0x41,0x45,0x4B,0x31}, /* '3' */
+    {0x18,0x14,0x12,0x7F,0x10}, /* '4' */
+    {0x27,0x45,0x45,0x45,0x39}, /* '5' */
+    {0x3C,0x4A,0x49,0x49,0x30}, /* '6' */
+    {0x01,0x71,0x09,0x05,0x03}, /* '7' */
+    {0x36,0x49,0x49,0x49,0x36}, /* '8' */
+    {0x06,0x49,0x49,0x29,0x1E}, /* '9' */
+    {0x00,0x36,0x36,0x00,0x00}, /* ':' */
+    {0x00,0x56,0x36,0x00,0x00}, /* ';' */
+    {0x08,0x14,0x22,0x41,0x00}, /* '<' */
+    {0x14,0x14,0x14,0x14,0x14}, /* '=' */
+    {0x00,0x41,0x22,0x14,0x08}, /* '>' */
+    {0x02,0x01,0x51,0x09,0x06}, /* '?' */
+    {0x32,0x49,0x79,0x41,0x3E}, /* '@' */
+    {0x7E,0x11,0x11,0x11,0x7E}, /* 'A' */
+    {0x7F,0x49,0x49,0x49,0x36}, /* 'B' */
+    {0x3E,0x41,0x41,0x41,0x22}, /* 'C' */
+    {0x7F,0x41,0x41,0x22,0x1C}, /* 'D' */
+    {0x7F,0x49,0x49,0x49,0x41}, /* 'E' */
+    {0x7F,0x09,0x09,0x09,0x01}, /* 'F' */
+    {0x3E,0x41,0x49,0x49,0x7A}, /* 'G' */
+    {0x7F,0x08,0x08,0x08,0x7F}, /* 'H' */
+    {0x00,0x41,0x7F,0x41,0x00}, /* 'I' */
+    {0x20,0x40,0x41,0x3F,0x01}, /* 'J' */
+    {0x7F,0x08,0x14,0x22,0x41}, /* 'K' */
+    {0x7F,0x40,0x40,0x40,0x40}, /* 'L' */
+    {0x7F,0x02,0x0C,0x02,0x7F}, /* 'M' */
+    {0x7F,0x04,0x08,0x10,0x7F}, /* 'N' */
+    {0x3E,0x41,0x41,0x41,0x3E}, /* 'O' */
+    {0x7F,0x09,0x09,0x09,0x06}, /* 'P' */
+    {0x3E,0x41,0x51,0x21,0x5E}, /* 'Q' */
+    {0x7F,0x09,0x19,0x29,0x46}, /* 'R' */
+    {0x46,0x49,0x49,0x49,0x31}, /* 'S' */
+    {0x01,0x01,0x7F,0x01,0x01}, /* 'T' */
+    {0x3F,0x40,0x40,0x40,0x3F}, /* 'U' */
+    {0x1F,0x20,0x40,0x20,0x1F}, /* 'V' */
+    {0x3F,0x40,0x38,0x40,0x3F}, /* 'W' */
+    {0x63,0x14,0x08,0x14,0x63}, /* 'X' */
+    {0x07,0x08,0x70,0x08,0x07}, /* 'Y' */
+    {0x61,0x51,0x49,0x45,0x43}, /* 'Z' */
+    {0x00,0x7F,0x41,0x41,0x00}, /* '[' */
+    {0x02,0x04,0x08,0x10,0x20}, /* '\' */
+    {0x00,0x41,0x41,0x7F,0x00}, /* ']' */
+    {0x04,0x02,0x01,0x02,0x04}, /* '^' */
+    {0x40,0x40,0x40,0x40,0x40}, /* '_' */
+    {0x00,0x01,0x02,0x04,0x00}, /* '`' */
+    {0x20,0x54,0x54,0x54,0x78}, /* 'a' */
+    {0x7F,0x48,0x44,0x44,0x38}, /* 'b' */
+    {0x38,0x44,0x44,0x44,0x20}, /* 'c' */
+    {0x38,0x44,0x44,0x48,0x7F}, /* 'd' */
+    {0x38,0x54,0x54,0x54,0x18}, /* 'e' */
+    {0x08,0x7E,0x09,0x01,0x02}, /* 'f' */
+    {0x0C,0x52,0x52,0x52,0x3E}, /* 'g' */
+    {0x7F,0x08,0x04,0x04,0x78}, /* 'h' */
+    {0x00,0x44,0x7D,0x40,0x00}, /* 'i' */
+    {0x20,0x40,0x44,0x3D,0x00}, /* 'j' */
+    {0x7F,0x10,0x28,0x44,0x00}, /* 'k' */
+    {0x00,0x41,0x7F,0x40,0x00}, /* 'l' */
+    {0x7C,0x04,0x18,0x04,0x78}, /* 'm' */
+    {0x7C,0x08,0x04,0x04,0x78}, /* 'n' */
+    {0x38,0x44,0x44,0x44,0x38}, /* 'o' */
+    {0x7C,0x14,0x14,0x14,0x08}, /* 'p' */
+    {0x08,0x14,0x14,0x18,0x7C}, /* 'q' */
+    {0x7C,0x08,0x04,0x04,0x08}, /* 'r' */
+    {0x48,0x54,0x54,0x54,0x20}, /* 's' */
+    {0x04,0x3F,0x44,0x40,0x20}, /* 't' */
+    {0x3C,0x40,0x40,0x20,0x7C}, /* 'u' */
+    {0x1C,0x20,0x40,0x20,0x1C}, /* 'v' */
+    {0x3C,0x40,0x30,0x40,0x3C}, /* 'w' */
+    {0x44,0x28,0x10,0x28,0x44}, /* 'x' */
+    {0x0C,0x50,0x50,0x50,0x3C}, /* 'y' */
+    {0x44,0x64,0x54,0x4C,0x44}, /* 'z' */
+    {0x00,0x08,0x36,0x41,0x00}, /* '{' */
+    {0x00,0x00,0x7F,0x00,0x00}, /* '|' */
+    {0x00,0x41,0x36,0x08,0x00}, /* '}' */
+    {0x10,0x08,0x08,0x10,0x08}, /* '~' */
+};
+
+int gfx_text_width_5x7(const char *str, int scale) {
+    if (!str || !str[0] || scale <= 0) return 0;
+    size_t len = strlen(str);
+    return (int)len * 6 * scale - scale;
+}
+
+void gfx_draw_text_5x7(uint16_t *fb, int x, int y, const char *str, int scale, uint16_t color, uint8_t alpha) {
+    if (!fb || !str || scale <= 0 || alpha == 0) return;
+    int cx = x;
+    for (const unsigned char *p = (const unsigned char *)str; *p; p++) {
+        unsigned char ch = *p;
+        if (ch < 0x20 || ch > 0x7E) ch = '?';
+        const uint8_t *cols = s_font5x7[ch - 0x20];
+        for (int col = 0; col < 5; col++) {
+            uint8_t bits = cols[col];
+            for (int row = 0; row < 7; row++) {
+                if (bits & (1u << row)) {
+                    for (int sy = 0; sy < scale; sy++) {
+                        for (int sx = 0; sx < scale; sx++) {
+                            gfx_blend_px(fb, cx + col * scale + sx, y + row * scale + sy, color, alpha);
+                        }
+                    }
+                }
+            }
+        }
+        cx += 6 * scale;
+    }
+}
+
+void gfx_draw_text_centered(uint16_t *fb, int cx, int y, const char *str, int scale, uint16_t color, uint8_t alpha) {
+    int w = gfx_text_width_5x7(str, scale);
+    gfx_draw_text_5x7(fb, cx - w / 2, y, str, scale, color, alpha);
+}
+
+/* Built-in procedural holographic prism crystal standby animation */
+void gfx_render_standby(uint16_t *fb, float t_sec, bool wifi_on, bool wifi_ap,
+                        const char *wifi_ssid, const char *wifi_ip) {
+    gfx_clear(fb);
+
+    float cx = 240.0f;
+    float cy = 225.0f + sinf(t_sec * 1.9f) * 18.0f;
+    float pulse = 0.5f + 0.5f * sinf(t_sec * 2.4f);
+
+    /* Soft holographic core glow */
+    gfx_fill_circle_aa(fb, cx, cy, 98.0f + pulse * 14.0f, gfx_rgb565(30, 80, 200), 34);
+    gfx_fill_circle_aa(fb, cx, cy, 62.0f + pulse * 8.0f,  gfx_rgb565(80, 190, 255), 55);
+    gfx_fill_circle_aa(fb, cx, cy, 26.0f + pulse * 5.0f,  gfx_rgb565(220, 245, 255), 140);
+
+    /* Rotating 3D wireframe cube (LumiCube emblem) */
+    static const float verts[8][3] = {
+        {-1,-1,-1}, { 1,-1,-1}, { 1, 1,-1}, {-1, 1,-1},
+        {-1,-1, 1}, { 1,-1, 1}, { 1, 1, 1}, {-1, 1, 1},
+    };
+    static const int edges[12][2] = {
+        {0,1},{1,2},{2,3},{3,0},
+        {4,5},{5,6},{6,7},{7,4},
+        {0,4},{1,5},{2,6},{3,7},
+    };
+
+    float ay = t_sec * 0.85f;
+    float ax = 0.55f + sinf(t_sec * 0.6f) * 0.28f;
+    float cy_r = cosf(ay), sy_r = sinf(ay);
+    float cx_r = cosf(ax), sx_r = sinf(ax);
+
+    float px[8], py[8];
+    float scale = 72.0f;
+    for (int i = 0; i < 8; i++) {
+        float x = verts[i][0], y = verts[i][1], z = verts[i][2];
+        float x1 = x * cy_r - z * sy_r;
+        float z1 = x * sy_r + z * cy_r;
+        float y2 = y * cx_r - z1 * sx_r;
+        float z2 = y * sx_r + z1 * cx_r;
+        float persp = 3.6f / (3.6f - z2 * 0.45f);
+        px[i] = cx + x1 * scale * persp;
+        py[i] = cy + y2 * scale * persp;
+    }
+
+    uint16_t cyan   = gfx_rgb565(72, 230, 255);
+    uint16_t violet = gfx_rgb565(190, 120, 255);
+    uint16_t white  = gfx_rgb565(240, 250, 255);
+
+    for (int e = 0; e < 12; e++) {
+        int a = edges[e][0], b = edges[e][1];
+        uint16_t col = (e < 4) ? cyan : (e < 8 ? violet : white);
+        gfx_draw_line_aa(fb, px[a], py[a], px[b], py[b], 2.4f, col, 225);
+    }
+    for (int i = 0; i < 8; i++) {
+        gfx_fill_circle_aa(fb, px[i], py[i], 4.5f, white, 240);
+    }
+
+    /* Orbiting luminous starlight particles */
+    for (int i = 0; i < 6; i++) {
+        float ang = t_sec * 1.15f + (float)i * 1.0471975f;
+        float ox = cx + cosf(ang) * 126.0f;
+        float oy = cy + sinf(ang) * 44.0f;
+        float rad = 4.0f + 2.5f * sinf(t_sec * 3.0f + (float)i);
+        uint16_t pcol = (i & 1) ? gfx_rgb565(255, 200, 90) : gfx_rgb565(110, 240, 255);
+        gfx_fill_circle_aa(fb, ox, oy, rad + 4.0f, pcol, 60);
+        gfx_fill_circle_aa(fb, ox, oy, rad, pcol, 240);
+    }
+
+    /* Brand & Wi-Fi guidance */
+    gfx_draw_text_centered(fb, 240, 355, "LUMICUBE V1", 3, gfx_rgb565(220, 238, 255), 235);
+    if (wifi_on && wifi_ip && wifi_ip[0]) {
+        char buf[64];
+        if (wifi_ap && wifi_ssid && wifi_ssid[0]) {
+            snprintf(buf, sizeof(buf), "AP: %s", wifi_ssid);
+            gfx_draw_text_centered(fb, 240, 392, buf, 2, gfx_rgb565(110, 240, 175), 230);
+            snprintf(buf, sizeof(buf), "http://%s", wifi_ip);
+            gfx_draw_text_centered(fb, 240, 416, buf, 2, gfx_rgb565(140, 210, 255), 230);
+        } else {
+            snprintf(buf, sizeof(buf), "http://%s", wifi_ip);
+            gfx_draw_text_centered(fb, 240, 392, buf, 2, gfx_rgb565(110, 240, 175), 230);
+            gfx_draw_text_centered(fb, 240, 416, "http://lumicube.local", 2, gfx_rgb565(140, 210, 255), 210);
+        }
+    } else {
+        gfx_draw_text_centered(fb, 240, 395, "NO CLIPS - HOLD BOOT 1.5s", 2, gfx_rgb565(150, 170, 200), 200);
+        gfx_draw_text_centered(fb, 240, 418, "FOR WI-FI UPLOAD", 2, gfx_rgb565(110, 210, 255), 200);
+    }
+}
+
+static const char *mode_label(prism_mode_t m) {
+    switch (m) {
+        case PRISM_MODE_USB_SIDE: return "PRISM:USB";
+        case PRISM_MODE_DIRECT:   return "DIRECT";
+        case PRISM_MODE_KEY_SIDE:
+        default:                  return "PRISM:KEY";
+    }
+}
+
+void gfx_render_hud(uint16_t *fb, const hud_info_t *info) {
+    if (!fb || !info) return;
+
+    /* Top bar */
+    gfx_fill_round_rect_aa(fb, 36, 28, 408, 56, 16, gfx_rgb565(14, 18, 28), 210);
+
+    char left[32] = "--:--";
+    if (info->rtc.valid) {
+        snprintf(left, sizeof(left), "%02d:%02d", info->rtc.hour, info->rtc.minute);
+    }
+    gfx_draw_text_5x7(fb, 54, 48, left, 2, gfx_rgb565(235, 242, 252), 245);
+
+    gfx_draw_text_centered(fb, 240, 48, mode_label(info->prism_mode), 2, gfx_rgb565(110, 220, 255), 240);
+
+    char bat_str[24] = "BAT --";
+    uint16_t bat_col = gfx_rgb565(100, 235, 145);
+    if (info->bat.valid) {
+        snprintf(bat_str, sizeof(bat_str), "%u%%%s", info->bat.percent,
+                 info->bat.charging ? "+" : "");
+        if (info->bat.percent <= 15 && !info->bat.charging) {
+            bat_col = gfx_rgb565(255, 95, 95);
+        } else if (info->bat.charging) {
+            bat_col = gfx_rgb565(255, 210, 80);
+        }
+    }
+    int bw = gfx_text_width_5x7(bat_str, 2);
+    gfx_draw_text_5x7(fb, 426 - bw, 48, bat_str, 2, bat_col, 245);
+
+    /* Bottom info card */
+    gfx_fill_round_rect_aa(fb, 36, 364, 408, 86, 16, gfx_rgb565(14, 18, 28), 215);
+
+    char clip_line[48];
+    if (info->clip_name && info->clip_name[0] && info->clip_count > 0) {
+        snprintf(clip_line, sizeof(clip_line), "[%d/%d] %.26s",
+                 info->clip_index + 1, info->clip_count, info->clip_name);
+    } else {
+        snprintf(clip_line, sizeof(clip_line), "Standby (0 clips)");
+    }
+    gfx_draw_text_centered(fb, 240, 378, clip_line, 2, gfx_rgb565(240, 245, 255), 245);
+
+    char sub1[56];
+    if (info->wifi_on && info->wifi_ip && info->wifi_ip[0]) {
+        if (info->wifi_ap_mode) {
+            snprintf(sub1, sizeof(sub1), "AP %s | %s",
+                     info->wifi_ssid ? info->wifi_ssid : "LumiCube", info->wifi_ip);
+        } else {
+            snprintf(sub1, sizeof(sub1), "WIFI %s", info->wifi_ip);
+        }
+    } else {
+        snprintf(sub1, sizeof(sub1), "WIFI OFF  BRI %u%%", (unsigned)(info->brightness * 100 / 255));
+    }
+    gfx_draw_text_centered(fb, 240, 404, sub1, 2, gfx_rgb565(135, 215, 255), 230);
+
+    char sub2[48];
+    if (info->sleep_enabled) {
+        snprintf(sub2, sizeof(sub2), "SLEEP %02u:00-%02u:00", info->sleep_start, info->sleep_end);
+    } else {
+        snprintf(sub2, sizeof(sub2), "SLEEP OFF");
+    }
+    gfx_draw_text_centered(fb, 240, 428, sub2, 1, gfx_rgb565(155, 170, 195), 220);
+}
+
+void gfx_render_toast(uint16_t *fb, const char *line1, const char *line2) {
+    if (!fb || !line1) return;
+    int h = (line2 && line2[0]) ? 64 : 44;
+    int y = 440 - h;
+    gfx_fill_round_rect_aa(fb, 60, (float)y, 360, (float)h, 16, gfx_rgb565(16, 22, 34), 225);
+    gfx_draw_text_centered(fb, 240, y + 14, line1, 2, gfx_rgb565(240, 248, 255), 250);
+    if (line2 && line2[0]) {
+        gfx_draw_text_centered(fb, 240, y + 38, line2, 2, gfx_rgb565(115, 225, 255), 235);
+    }
+}
+
+void gfx_render_wifi_card(uint16_t *fb, bool ap_mode, const char *ssid, const char *ip) {
+    if (!fb) return;
+    gfx_fill_round_rect_aa(fb, 34, 160, 412, 160, 20, gfx_rgb565(12, 18, 30), 232);
+    gfx_draw_text_centered(fb, 240, 180, ap_mode ? "WI-FI SETUP (AP)" : "WI-FI MANAGER",
+                           2, gfx_rgb565(100, 240, 170), 250);
+
+    char line1[48];
+    snprintf(line1, sizeof(line1), "SSID: %.24s", (ssid && ssid[0]) ? ssid : "Connecting...");
+    gfx_draw_text_centered(fb, 240, 218, line1, 2, gfx_rgb565(235, 242, 252), 245);
+
+    char line2[48];
+    snprintf(line2, sizeof(line2), "http://%s", (ip && ip[0]) ? ip : "...");
+    gfx_draw_text_centered(fb, 240, 250, line2, 2, gfx_rgb565(120, 215, 255), 250);
+
+    gfx_draw_text_centered(fb, 240, 286, ap_mode ? "Connect AP to configure" : "or http://lumicube.local",
+                           2, gfx_rgb565(165, 180, 205), 220);
+}
+
+void gfx_render_low_battery(uint16_t *fb, uint8_t percent) {
+    if (!fb) return;
+    char buf[32];
+    snprintf(buf, sizeof(buf), "LOW BATTERY %u%%", percent);
+    gfx_fill_round_rect_aa(fb, 110, 26, 260, 38, 14, gfx_rgb565(75, 14, 18), 225);
+    gfx_draw_text_centered(fb, 240, 38, buf, 2, gfx_rgb565(255, 140, 140), 250);
+}
+
+void gfx_render_shutdown(uint16_t *fb) {
+    gfx_clear(fb);
+    gfx_fill_circle_aa(fb, 240, 210, 44, gfx_rgb565(255, 95, 95), 55);
+    gfx_fill_circle_aa(fb, 240, 210, 32, gfx_rgb565(255, 120, 120), 220);
+    gfx_fill_circle_aa(fb, 240, 210, 24, gfx_rgb565(0, 0, 0), 255);
+    gfx_draw_line_aa(fb, 240, 174, 240, 210, 4.0f, gfx_rgb565(255, 140, 140), 250);
+    gfx_draw_text_centered(fb, 240, 280, "SHUTTING DOWN...", 2, gfx_rgb565(235, 240, 248), 245);
+}

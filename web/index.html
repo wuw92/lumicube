@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>LumiCube 控制台</title>
+<style>
+:root{
+  --bg:#07090e;--card:#111622;--card2:#171d2c;--border:#242d42;
+  --text:#eef3fb;--muted:#8e9bb3;--accent:#4fd1ff;--accent2:#8a6bff;
+  --ok:#49e391;--warn:#f7b955;--danger:#ff6370;
+}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 50% -10%,#17223a 0%,var(--bg) 52%);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  min-height:100vh;padding:16px 14px 48px}
+.wrap{max-width:860px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:grid;place-items:center;font-weight:800;color:#07101d;font-size:17px}
+h1{margin:0;font-size:24px;letter-spacing:.02em}
+.sub{font-size:12px;color:var(--muted)}
+.pills{display:flex;flex-wrap:wrap;gap:8px;font-size:12px}
+.pill{background:var(--card);border:1px solid var(--border);border-radius:999px;padding:5px 11px;color:var(--muted)}
+.pill strong{color:var(--text)}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}
+.tab{background:var(--card);border:1px solid var(--border);color:var(--muted);padding:11px 8px;
+  border-radius:12px;font-size:14px;font-weight:600;cursor:pointer;transition:.15s}
+.tab.active{background:linear-gradient(135deg,rgba(79,209,255,.18),rgba(138,107,255,.18));
+  border-color:var(--accent);color:var(--text)}
+.panel{display:none}
+.panel.active{display:block}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px;margin-bottom:14px}
+.card h2{margin:0 0 12px;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:space-between}
+.bar-bg{height:10px;background:#0a0e17;border-radius:99px;overflow:hidden;border:1px solid var(--border);margin:8px 0 6px}
+.bar-fg{height:100%;width:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));transform-origin:left;transform:scaleX(0);transition:transform .3s}
+.drop{border:2px dashed #2e3b56;border-radius:14px;padding:24px 16px;text-align:center;cursor:pointer;
+  transition:.15s;background:rgba(79,209,255,.03)}
+.drop:hover,.drop.drag{border-color:var(--accent);background:rgba(79,209,255,.09)}
+.drop input{display:none}
+.drop p{margin:6px 0 0;font-size:13px;color:var(--muted)}
+.clips{display:flex;flex-direction:column;gap:8px}
+.clip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;
+  background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
+.clip.playing{border-color:var(--accent);box-shadow:0 0 0 1px rgba(79,209,255,.25)}
+.clip-info{min-width:180px;flex:1;cursor:pointer}
+.clip-name{font-weight:600;font-size:14px;word-break:break-all}
+.clip-meta{font-size:12px;color:var(--muted);margin-top:3px}
+.clip-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+button,.btn{background:var(--card2);border:1px solid var(--border);color:var(--text);padding:7px 12px;
+  border-radius:9px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s}
+button:hover{border-color:var(--accent)}
+.btn-pri{background:linear-gradient(135deg,var(--accent),#2fb8f0);color:#06111c;border:none}
+.btn-pri:hover{filter:brightness(1.08)}
+.btn-ok{background:rgba(73,227,145,.15);border-color:rgba(73,227,145,.4);color:var(--ok)}
+.btn-dan{background:rgba(255,99,112,.14);border-color:rgba(255,99,112,.4);color:var(--danger)}
+.btn-sm{padding:5px 9px;font-size:12px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:680px){.grid2{grid-template-columns:1fr}}
+.field{margin-bottom:12px}
+.field label{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:5px}
+.field label strong{color:var(--text)}
+input[type=text],input[type=password],input[type=number],select{
+  width:100%;background:#0a0e17;border:1px solid var(--border);color:var(--text);
+  padding:9px 11px;border-radius:9px;font-size:14px;outline:none}
+input[type=text]:focus,input[type=password]:focus,select:focus{border-color:var(--accent)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+.row:last-child{border-bottom:none}
+.switch{position:relative;display:inline-block;width:44px;height:24px;flex-shrink:0}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:#263046;border-radius:99px;cursor:pointer;transition:.2s}
+.slider:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+.switch input:checked+.slider{background:var(--accent)}
+.switch input:checked+.slider:before{transform:translateX(20px)}
+.preview-box{display:flex;flex-direction:column;align-items:center;gap:10px}
+canvas#prevCanvas{width:280px;height:280px;max-width:100%;background:#000;border-radius:14px;border:1px solid var(--border)}
+.prog{font-size:13px;color:var(--accent);min-height:20px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#162033;
+  border:1px solid var(--accent);color:var(--text);padding:10px 18px;border-radius:999px;
+  font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,.5);display:none;z-index:99}
+.badge{font-size:11px;padding:2px 7px;border-radius:6px;background:rgba(79,209,255,.15);color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">L</div>
+      <div>
+        <h1>LumiCube V1</h1>
+        <div class="sub">40mm 分光棱镜全息放映机 · Wi-Fi 控制台</div>
+      </div>
+    </div>
+    <div class="pills">
+      <div class="pill">电量 <strong id="stBat">--</strong></div>
+      <div class="pill">模式 <strong id="stMode">--</strong></div>
+      <div class="pill">时间 <strong id="stTime">--:--</strong></div>
+      <div class="pill">IP <strong id="stIp">--</strong></div>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('clips',this)">片源管理</button>
+    <button class="tab" onclick="switchTab('conv',this)">素材转换器</button>
+    <button class="tab" onclick="switchTab('cfg',this)">设备设置</button>
+  </div>
+
+  <!-- TAB 1: CLIPS -->
+  <section id="tab-clips" class="panel active">
+    <div class="card">
+      <h2>存储空间 <span class="badge" id="stStorageType">内置存储</span></h2>
+      <div class="bar-bg"><div class="bar-fg" id="stBar"></div></div>
+      <div class="sub" id="stSpace">读取中...</div>
+    </div>
+
+    <div class="card">
+      <h2>上传 .prism 片源</h2>
+      <label class="drop" id="dropPrism">
+        <input type="file" id="filePrism" accept=".prism" multiple>
+        <strong>点击选择或拖拽 .prism 文件到此处</strong>
+        <p>流式直写不爆内存 · 支持一次选择多个文件</p>
+      </label>
+      <div class="prog" id="upProg" style="margin-top:8px"></div>
+    </div>
+
+    <div class="card">
+      <h2>片源列表 <button class="btn-sm" onclick="refreshAll()">刷新</button></h2>
+      <div class="clips" id="clipList"><div class="sub">加载中...</div></div>
+    </div>
+  </section>
+
+  <!-- TAB 2: BROWSER CONVERTER -->
+  <section id="tab-conv" class="panel">
+    <div class="card">
+      <h2>浏览器内置 .prism 转换器 <span class="badge">纯前端 · 无需软件</span></h2>
+      <label class="drop" id="dropMedia">
+        <input type="file" id="fileMedia" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm">
+        <strong>拖入 PNG / JPG / WebP 图片 或 MP4 / WebM 视频</strong>
+        <p>自动居中裁剪 480×480 纯黑背景 · 静图支持一键棱镜动效 · 直接编码为 .prism 上传播放</p>
+      </label>
+    </div>
+
+    <div class="card">
+      <div class="grid2">
+        <div class="preview-box">
+          <canvas id="prevCanvas" width="480" height="480"></canvas>
+          <div class="sub" id="convInfo">请选择图片或视频以预览</div>
+        </div>
+        <div>
+          <div class="field">
+            <label>输出文件名</label>
+            <input type="text" id="convName" value="my_clip.prism" placeholder="clip.prism">
+          </div>
+          <div class="field">
+            <label>主体缩放安全区 <strong id="lblScale">76%</strong></label>
+            <input type="range" id="convScale" min="45" max="100" value="76" oninput="updConv()">
+          </div>
+          <div class="field">
+            <label>纯黑压暗阈值 (Black Crush) <strong id="lblCrush">12</strong></label>
+            <input type="range" id="convCrush" min="0" max="48" value="12" oninput="updConv()">
+          </div>
+          <div class="field" id="fxBox">
+            <label>静图棱镜动效 (18fps · 3s 无缝循环)</label>
+            <select id="convFx" onchange="updConv()">
+              <option value="float">大幅悬浮 + 呼吸光 (推荐)</option>
+              <option value="sway">摇摆弹跳 (±8° + 24px)</option>
+              <option value="fireworks">烟花粒子 (三组错峰彩光)</option>
+              <option value="rain">雨滴霓虹 (发光青蓝雨丝)</option>
+              <option value="starlight">星光公转 (环绕星糖粒子)</option>
+              <option value="pulse">静态呼吸光 (仅发光脉冲)</option>
+            </select>
+          </div>
+          <div class="field" id="vidBox" style="display:none">
+            <label>视频截取时长 (秒) / 帧率</label>
+            <div class="grid2">
+              <input type="number" id="convDur" min="1" max="6" step="0.5" value="3">
+              <input type="number" id="convFps" min="10" max="20" value="18">
+            </div>
+          </div>
+          <div class="field">
+            <label>JPEG 质量上限 <strong id="lblQ">78%</strong></label>
+            <input type="range" id="convQ" min="40" max="92" value="78" oninput="document.getElementById('lblQ').textContent=this.value+'%'">
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn-pri" id="btnGenUp" onclick="generatePrism(true)" style="flex:1">生成并上传播放</button>
+            <button id="btnGenDl" onclick="generatePrism(false)">仅下载 .prism</button>
+          </div>
+          <div class="prog" id="convProg" style="margin-top:8px"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: SETTINGS -->
+  <section id="tab-cfg" class="panel">
+    <div class="card">
+      <h2>显示与交互设置</h2>
+      <div class="field">
+        <label>棱镜光学方向 (MADCTL 硬件零开销镜像)</label>
+        <select id="cfgMode">
+          <option value="0">棱镜 · 按键侧 (默认)</option>
+          <option value="1">棱镜 · USB 侧</option>
+          <option value="2">直视模式 (无棱镜 · 解锁触控)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>屏幕亮度 <strong id="lblBri">88%</strong></label>
+        <input type="range" id="cfgBri" min="20" max="255" value="224" oninput="document.getElementById('lblBri').textContent=Math.round(this.value*100/255)+'%'">
+      </div>
+      <div class="row">
+        <div><strong>自动轮播</strong><div class="sub">按顺序自动切换已启用片源</div></div>
+        <label class="switch"><input type="checkbox" id="cfgCarEn"><span class="slider"></span></label>
+      </div>
+      <div class="field" style="margin-top:10px">
+        <label>轮播间隔 (秒)</label>
+        <input type="number" id="cfgCarSec" min="10" max="3600" value="60">
+      </div>
+      <div class="row">
+        <div><strong>轻敲换片 (QMI8658 IMU)</strong><div class="sub">轻敲桌面或棱镜顶部切换下一段</div></div>
+        <label class="switch"><input type="checkbox" id="cfgTapEn"><span class="slider"></span></label>
+      </div>
+      <div class="field" style="margin-top:10px">
+        <label>敲击灵敏度</label>
+        <select id="cfgTapSens">
+          <option value="0">低 (防桌面误震)</option>
+          <option value="1">中 (推荐)</option>
+          <option value="2">高 (轻触即切)</option>
+        </select>
+      </div>
+      <div class="row">
+        <div><strong>定时息屏 (结合 RTC / NTP)</strong><div class="sub">设定夜间自动熄屏时段</div></div>
+        <label class="switch"><input type="checkbox" id="cfgSlpEn"><span class="slider"></span></label>
+      </div>
+      <div class="grid2" style="margin-top:10px">
+        <div class="field"><label>息屏开始小时 (0-23)</label><input type="number" id="cfgSlpS" min="0" max="23" value="23"></div>
+        <div class="field"><label>亮屏恢复小时 (0-23)</label><input type="number" id="cfgSlpE" min="0" max="23" value="7"></div>
+      </div>
+      <div class="field">
+        <label>时区偏移 (小时，中国为 +8)</label>
+        <input type="number" id="cfgTz" min="-12" max="14" value="8">
+      </div>
+      <button class="btn-pri" onclick="saveSettings()" style="width:100%">保存设置</button>
+    </div>
+
+    <div class="card">
+      <h2>Wi-Fi 局域网配网</h2>
+      <div class="field"><label>Wi-Fi 名称 (SSID)</label><input type="text" id="wifiSsid" placeholder="输入 2.4GHz Wi-Fi 名称"></div>
+      <div class="field"><label>Wi-Fi 密码</label><input type="password" id="wifiPass" placeholder="输入密码（无密码留空）"></div>
+      <button class="btn-ok" onclick="saveWifi()" style="width:100%">保存并连接 Wi-Fi</button>
+    </div>
+
+    <div class="card">
+      <h2>设备电源控制</h2>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button onclick="sysAction('reboot')" style="flex:1">重启 LumiCube</button>
+        <button class="btn-dan" onclick="sysAction('poweroff')" style="flex:1">安全关机 (AXP2101 断电)</button>
+      </div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const MODES=['棱镜·按键侧','棱镜·USB侧','直视模式'];
+let curClip='', mediaType=null, srcImg=null, srcVid=null, animId=0, busy=false;
+
+function toast(msg){
+  const t=$('toast');t.textContent=msg;t.style.display='block';
+  clearTimeout(t._tm);t._tm=setTimeout(()=>t.style.display='none',2600);
+}
+function fmtMB(b){return (b/1048576).toFixed(2)+' MB';}
+function fmtKB(b){return b>=1048576?fmtMB(b):(b/1024).toFixed(0)+' KB';}
+
+function switchTab(name,el){
+  document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  el.classList.add('active');
+  $('tab-'+name).classList.add('active');
+}
+
+async function api(url,opt){
+  const r=await fetch(url,opt);
+  const txt=await r.text();
+  let j={};try{j=JSON.parse(txt);}catch(e){j={ok:r.ok,error:txt};}
+  if(!r.ok) throw new Error(j.error||('HTTP '+r.status));
+  return j;
+}
+
+async function refreshAll(){
+  try{
+    const [st,cl]=await Promise.all([api('/api/status'),api('/api/clips')]);
+    curClip=st.current_clip||'';
+    $('stBat').textContent=st.battery_valid?(st.battery_percent+'%'+(st.charging?' ⚡':'')):'--';
+    $('stMode').textContent=MODES[st.prism_mode]||'--';
+    $('stTime').textContent=st.rtc_time||'--:--';
+    $('stIp').textContent=st.wifi_ip||'--';
+
+    $('stStorageType').textContent=st.storage_is_sd?'microSD 卡':'内置大存储';
+    const pct=st.storage_total>0?Math.min(100,Math.round(st.storage_used*100/st.storage_total)):0;
+    $('stBar').style.transform=`scaleX(${pct/100})`;
+    $('stSpace').textContent=`已用 ${fmtMB(st.storage_used)} / 总计 ${fmtMB(st.storage_total)}（剩余 ${fmtMB(st.storage_free)}）`;
+
+    if(st.settings){
+      const s=st.settings;
+      $('cfgMode').value=String(s.prism_mode);
+      $('cfgBri').value=String(s.brightness);
+      $('lblBri').textContent=Math.round(s.brightness*100/255)+'%';
+      $('cfgCarEn').checked=!!s.carousel_enabled;
+      $('cfgCarSec').value=s.carousel_interval_s;
+      $('cfgTapEn').checked=!!s.tap_enabled;
+      $('cfgTapSens').value=String(s.tap_sensitivity);
+      $('cfgSlpEn').checked=!!s.sleep_enabled;
+      $('cfgSlpS').value=s.sleep_start_hour;
+      $('cfgSlpE').value=s.sleep_end_hour;
+      $('cfgTz').value=s.tz_offset_h;
+      if(s.wifi_ssid && !$('wifiSsid').value) $('wifiSsid').value=s.wifi_ssid;
+    }
+    renderClips(cl.clips||[]);
+  }catch(e){toast('刷新失败: '+e.message);}
+}
+
+function renderClips(list){
+  const box=$('clipList');
+  if(!list.length){
+    box.innerHTML='<div class="sub">暂无片源。可上传 .prism 文件，或切换到「素材转换器」直接用图片/视频生成。</div>';
+    return;
+  }
+  box.innerHTML='';
+  list.forEach(c=>{
+    const div=document.createElement('div');
+    div.className='clip'+(c.name===curClip?' playing':'');
+    const dur=c.fps>0?(c.frames/c.fps).toFixed(1)+'s':'';
+    div.innerHTML=`
+      <div class="clip-info" onclick="playClip('${esc(c.name)}')">
+        <div class="clip-name">${c.name===curClip?'▶ ':''}${escHtml(c.name)}</div>
+        <div class="clip-meta">${fmtKB(c.size)} · ${c.width}×${c.height} · ${c.fps}fps · ${dur}${c.title?' · '+escHtml(c.title):''}</div>
+      </div>
+      <div class="clip-acts">
+        <button class="btn-sm ${c.enabled?'btn-ok':''}" onclick="toggleClip('${esc(c.name)}',${!c.enabled})">${c.enabled?'轮播:开':'轮播:关'}</button>
+        <button class="btn-sm" onclick="renameClip('${esc(c.name)}')">重命名</button>
+        <button class="btn-sm btn-dan" onclick="delClip('${esc(c.name)}')">删除</button>
+      </div>`;
+    box.appendChild(div);
+  });
+}
+function esc(s){return s.replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
+function escHtml(s){return s.replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));}
+
+async function playClip(name){
+  try{await api('/api/clips/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+    toast('正在播放 '+name);refreshAll();}catch(e){toast(e.message);}
+}
+async function toggleClip(name,enabled){
+  try{await api('/api/clips/toggle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,enabled})});
+    refreshAll();}catch(e){toast(e.message);}
+}
+async function renameClip(old_name){
+  const n=prompt('输入新文件名（须以 .prism 结尾）:',old_name);
+  if(!n||n===old_name)return;
+  const new_name=n.toLowerCase().endsWith('.prism')?n:(n+'.prism');
+  try{await api('/api/clips/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({old_name,new_name})});
+    toast('已重命名');refreshAll();}catch(e){toast(e.message);}
+}
+async function delClip(name){
+  if(!confirm('确定删除 '+name+' ?'))return;
+  try{await api('/api/clips/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+    toast('已删除');refreshAll();}catch(e){toast(e.message);}
+}
+
+function uploadBlob(name,blob,progEl){
+  return new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/api/clips/upload?name='+encodeURIComponent(name));
+    xhr.upload.onprogress=e=>{
+      if(e.lengthComputable&&progEl){
+        progEl.textContent=`正在上传 ${name} (${Math.round(e.loaded*100/e.total)}%)...`;
+      }
+    };
+    xhr.onload=()=>{
+      if(xhr.status>=200&&xhr.status<300) resolve();
+      else reject(new Error(xhr.responseText||('HTTP '+xhr.status)));
+    };
+    xhr.onerror=()=>reject(new Error('网络中断'));
+    xhr.send(blob);
+  });
+}
+
+async function handlePrismFiles(files){
+  const prog=$('upProg');
+  for(const f of files){
+    let name=f.name.replace(/[^\w.\-\u4e00-\u9fa5]/g,'_');
+    if(!name.toLowerCase().endsWith('.prism')) name+='.prism';
+    try{
+      await uploadBlob(name,f,prog);
+      prog.textContent='上传成功: '+name;
+      toast('已上传 '+name);
+    }catch(e){prog.textContent='上传失败: '+e.message;toast(e.message);}
+  }
+  refreshAll();
+}
+
+function bindDrop(el,input,cb){
+  input.onchange=()=>{if(input.files.length)cb(input.files);input.value='';};
+  el.ondragover=e=>{e.preventDefault();el.classList.add('drag');};
+  el.ondragleave=()=>el.classList.remove('drag');
+  el.ondrop=e=>{e.preventDefault();el.classList.remove('drag');if(e.dataTransfer.files.length)cb(e.dataTransfer.files);};
+}
+bindDrop($('dropPrism'),$('filePrism'),handlePrismFiles);
+
+/* ===== Pure-JS Browser .prism v1 Material Converter ===== */
+bindDrop($('dropMedia'),$('fileMedia'),files=>loadMedia(files[0]));
+
+function loadMedia(file){
+  cancelAnimationFrame(animId);
+  srcImg=null;srcVid=null;mediaType=null;
+  const base=file.name.replace(/\.[^.]+$/,'').replace(/[^\w\-]/g,'_').slice(0,28)||'clip';
+  $('convName').value=base+'.prism';
+  const url=URL.createObjectURL(file);
+
+  if(file.type.startsWith('video/')){
+    mediaType='video';
+    $('fxBox').style.display='none';
+    $('vidBox').style.display='block';
+    const v=document.createElement('video');
+    v.src=url;v.muted=true;v.playsInline=true;v.loop=true;
+    v.onloadedmetadata=()=>{
+      srcVid=v;
+      $('convDur').value=Math.min(4,Math.max(1,Math.floor(v.duration)||3));
+      $('convInfo').textContent=`视频 ${v.videoWidth}×${v.videoHeight} · ${v.duration.toFixed(1)}s`;
+      v.play();
+      startPreviewLoop();
+    };
+  }else{
+    mediaType='image';
+    $('fxBox').style.display='block';
+    $('vidBox').style.display='none';
+    const img=new Image();
+    img.onload=()=>{
+      srcImg=img;
+      $('convInfo').textContent=`图片 ${img.width}×${img.height} · 18fps 3s 无缝循环预览`;
+      startPreviewLoop();
+    };
+    img.src=url;
+  }
+}
+
+function updConv(){
+  $('lblScale').textContent=$('convScale').value+'%';
+  $('lblCrush').textContent=$('convCrush').value;
+}
+
+function drawFrameToCtx(ctx,tNorm){
+  const W=480,H=480;
+  ctx.globalCompositeOperation='source-over';
+  ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+  const scalePct=Number($('convScale').value)/100;
+  const crush=Number($('convCrush').value);
+  const fx=$('convFx').value;
+  const tau=Math.PI*2*tNorm;
+
+  let dx=0,dy=0,rot=0,sx=1,sy=1;
+  if(mediaType==='image'){
+    if(fx==='float'||fx==='fireworks'){
+      dy=-Math.sin(tau)*24;
+      sx=1+Math.sin(tau)*0.03;sy=1-Math.sin(tau)*0.03;
+    }else if(fx==='sway'){
+      rot=Math.sin(tau)*0.14;
+      dy=-Math.abs(Math.sin(tau))*24;
+      sx=1+Math.cos(tau*2)*0.04;sy=1-Math.cos(tau*2)*0.04;
+    }else if(fx==='rain'){
+      dy=-Math.sin(tau)*10;
+    }else if(fx==='starlight'){
+      dy=-Math.sin(tau)*16;rot=Math.sin(tau)*0.05;
+    }
+  }
+
+  const src=(mediaType==='video')?srcVid:srcImg;
+  if(src){
+    const sw=(mediaType==='video')?src.videoWidth:src.width;
+    const sh=(mediaType==='video')?src.videoHeight:src.height;
+    if(sw>0&&sh>0){
+      const side=Math.min(sw,sh);
+      const cx0=(sw-side)/2, cy0=(sh-side)/2;
+      const dst=W*scalePct;
+      ctx.save();
+      ctx.translate(W/2+dx,H/2+dy);
+      ctx.rotate(rot);
+      ctx.scale(sx,sy);
+      ctx.drawImage(src,cx0,cy0,side,side,-dst/2,-dst/2,dst,dst);
+      ctx.restore();
+    }
+  }
+
+  /* Additive prism motion effects for static images */
+  if(mediaType==='image'){
+    ctx.save();
+    ctx.globalCompositeOperation='lighter';
+    if(fx==='pulse'||fx==='float'){
+      const a=0.08+0.12*(0.5+0.5*Math.sin(tau));
+      const g=ctx.createRadialGradient(240,240+dy,20,240,240+dy,190);
+      g.addColorStop(0,`rgba(110,210,255,${a})`);g.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+    }
+    if(fx==='fireworks'){
+      const bursts=[[115,115,'#ff5aa5'],[365,120,'#52e0ff'],[240,95,'#ffd166']];
+      bursts.forEach((b,bi)=>{
+        const p=(tNorm+bi/3)%1;
+        const rad=12+p*86;
+        const alpha=p<0.75?1:(1-p)/0.25;
+        for(let k=0;k<12;k++){
+          const ang=k*Math.PI/6+bi*0.3;
+          const x1=b[0]+Math.cos(ang)*rad*0.45, y1=b[1]+Math.sin(ang)*rad*0.45;
+          const x2=b[0]+Math.cos(ang)*rad, y2=b[1]+Math.sin(ang)*rad;
+          ctx.strokeStyle=b[2];ctx.globalAlpha=alpha*0.85;ctx.lineWidth=3;
+          ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+          ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x2,y2,3,0,6.29);ctx.fill();
+        }
+      });
+    }else if(fx==='rain'){
+      ctx.strokeStyle='#5ae2ff';ctx.lineWidth=2.5;
+      for(let i=0;i<22;i++){
+        const rx=((i*67+31)%440)+20;
+        const ry=((tNorm*480*2+(i*97))%520)-40;
+        ctx.globalAlpha=0.55;
+        ctx.beginPath();ctx.moveTo(rx,ry);ctx.lineTo(rx-4,ry+24);ctx.stroke();
+      }
+    }else if(fx==='starlight'){
+      const cols=['#ffd166','#5ee7ff','#ff7eb6','#a3ff9e'];
+      for(let i=0;i<8;i++){
+        const ang=tau+(i*Math.PI/4);
+        const rx=240+Math.cos(ang)*175;
+        const ry=240+Math.sin(ang)*82+(i%2?25:-25);
+        const r=6+3.5*Math.sin(tau*2+i);
+        ctx.fillStyle=cols[i%cols.length];ctx.globalAlpha=0.85;
+        ctx.beginPath();ctx.arc(rx,ry,r,0,6.29);ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  /* Black-level crush for AMOLED prism transparency */
+  if(crush>0){
+    const imgd=ctx.getImageData(0,0,W,H);
+    const d=imgd.data;
+    for(let i=0;i<d.length;i+=4){
+      if(d[i]<crush&&d[i+1]<crush&&d[i+2]<crush){d[i]=0;d[i+1]=0;d[i+2]=0;}
+    }
+    ctx.putImageData(imgd,0,0);
+  }
+}
+
+function startPreviewLoop(){
+  const ctx=$('prevCanvas').getContext('2d',{willReadFrequently:true});
+  const t0=performance.now();
+  function tick(now){
+    const tNorm=((now-t0)%3000)/3000;
+    drawFrameToCtx(ctx,tNorm);
+    animId=requestAnimationFrame(tick);
+  }
+  animId=requestAnimationFrame(tick);
+}
+
+function b64ToBytes(dataUrl){
+  const b64=dataUrl.split(',')[1];
+  const bin=atob(b64);
+  const out=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i);
+  return out;
+}
+
+function packPrismV1(jpegs,fps,title){
+  const te=new TextEncoder();
+  const titleB=te.encode(title), authorB=te.encode('LumiCube Web'), licB=te.encode('Personal');
+  const metaLen=titleB.length+authorB.length+licB.length;
+  const headerSize=34;
+  let dataSize=0;
+  jpegs.forEach(j=>dataSize+=j.length);
+  const indexOffset=headerSize+metaLen+dataSize;
+  const total=indexOffset+jpegs.length*8;
+
+  const buf=new ArrayBuffer(total);
+  const dv=new DataView(buf);
+  const u8=new Uint8Array(buf);
+  u8.set([0x50,0x52,0x53,0x4D],0); /* "PRSM" */
+  dv.setUint8(4,1);  /* version */
+  dv.setUint8(5,1);  /* codec MJPEG */
+  dv.setUint8(6,0);  /* flags */
+  dv.setUint8(7,fps);
+  dv.setUint16(8,480,true);
+  dv.setUint16(10,480,true);
+  dv.setUint32(12,jpegs.length,true);
+  dv.setUint32(16,0,true);
+  dv.setUint32(20,jpegs.length,true);
+  dv.setUint32(24,indexOffset,true);
+  dv.setUint16(28,titleB.length,true);
+  dv.setUint16(30,authorB.length,true);
+  dv.setUint16(32,licB.length,true);
+
+  let pos=headerSize;
+  u8.set(titleB,pos);pos+=titleB.length;
+  u8.set(authorB,pos);pos+=authorB.length;
+  u8.set(licB,pos);pos+=licB.length;
+
+  const offsets=[];
+  for(const j of jpegs){
+    offsets.push([pos,j.length]);
+    u8.set(j,pos);pos+=j.length;
+  }
+  for(const [off,sz] of offsets){
+    dv.setUint32(pos,off,true);dv.setUint32(pos+4,sz,true);pos+=8;
+  }
+  return new Blob([buf],{type:'application/octet-stream'});
+}
+
+function seekVideo(v,sec){
+  return new Promise(res=>{
+    const onSeek=()=>{v.removeEventListener('seeked',onSeek);res();};
+    v.addEventListener('seeked',onSeek);
+    v.currentTime=Math.min(v.duration-0.02,Math.max(0,sec));
+  });
+}
+
+async function generatePrism(doUpload){
+  if(busy)return;
+  if(!mediaType){toast('请先选择图片或视频');return;}
+  busy=true;
+  const prog=$('convProg');
+  const cv=$('prevCanvas'), ctx=cv.getContext('2d',{willReadFrequently:true});
+  cancelAnimationFrame(animId);
+  try{
+    let name=$('convName').value.trim().replace(/[^\w.\-]/g,'_')||'clip.prism';
+    if(!name.toLowerCase().endsWith('.prism')) name+='.prism';
+    const fps=(mediaType==='video')?Math.min(20,Math.max(10,Number($('convFps').value)||18)):18;
+    const dur=(mediaType==='video')?Math.min(6,Math.max(1,Number($('convDur').value)||3)):3;
+    const totalFrames=Math.max(6,Math.round(fps*dur));
+    let q=Number($('convQ').value)/100;
+
+    if(mediaType==='video'&&srcVid) srcVid.pause();
+
+    const jpegs=[];
+    for(let i=0;i<totalFrames;i++){
+      if(mediaType==='video'&&srcVid){
+        await seekVideo(srcVid,i/fps);
+        drawFrameToCtx(ctx,i/totalFrames);
+      }else{
+        drawFrameToCtx(ctx,i/totalFrames);
+      }
+      jpegs.push(b64ToBytes(cv.toDataURL('image/jpeg',q)));
+      if(i%4===0){
+        prog.textContent=`正在编码帧 ${i+1}/${totalFrames}...`;
+        await new Promise(r=>setTimeout(r,0));
+      }
+    }
+
+    const blob=packPrismV1(jpegs,fps,name.replace(/\.prism$/i,''));
+    prog.textContent=`编码完成 (${fmtKB(blob.size)}, ${totalFrames} 帧 @ ${fps}fps)`;
+
+    if(doUpload){
+      await uploadBlob(name,blob,prog);
+      await api('/api/clips/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+      prog.textContent=`已上传并开始播放 ${name} (${fmtKB(blob.size)})`;
+      toast('已上传并播放 '+name);
+      refreshAll();
+    }else{
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);a.download=name;a.click();
+      toast('已下载 '+name);
+    }
+  }catch(e){prog.textContent='失败: '+e.message;toast(e.message);}
+  finally{
+    busy=false;
+    if(mediaType==='video'&&srcVid) srcVid.play();
+    startPreviewLoop();
+  }
+}
+
+/* ===== Settings & System ===== */
+async function saveSettings(){
+  const body={
+    prism_mode:Number($('cfgMode').value),
+    brightness:Number($('cfgBri').value),
+    carousel_enabled:$('cfgCarEn').checked,
+    carousel_interval_s:Number($('cfgCarSec').value),
+    tap_enabled:$('cfgTapEn').checked,
+    tap_sensitivity:Number($('cfgTapSens').value),
+    sleep_enabled:$('cfgSlpEn').checked,
+    sleep_start_hour:Number($('cfgSlpS').value),
+    sleep_end_hour:Number($('cfgSlpE').value),
+    tz_offset_h:Number($('cfgTz').value)
+  };
+  try{
+    await api('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    toast('设置已保存并生效');refreshAll();
+  }catch(e){toast(e.message);}
+}
+
+async function saveWifi(){
+  const ssid=$('wifiSsid').value.trim(), password=$('wifiPass').value;
+  if(!ssid){toast('请输入 Wi-Fi 名称');return;}
+  try{
+    await api('/api/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid,password})});
+    toast('Wi-Fi 已保存，设备正在重连...');
+  }catch(e){toast(e.message);}
+}
+
+async function sysAction(act){
+  if(!confirm(act==='poweroff'?'确定安全关机并断电？':'确定重启 LumiCube？'))return;
+  try{await api('/api/system/'+act,{method:'POST'});toast(act==='poweroff'?'正在安全关机...':'正在重启...');}
+  catch(e){toast(e.message);}
+}
+
+refreshAll();
+setInterval(()=>{if(!busy)refreshAll();},12000);
+</script>
+</body>
+</html>

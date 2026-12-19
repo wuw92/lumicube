@@ -1,0 +1,36 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "board_pins.h"
+
+#define LUMI_MAX_CLIP_NAME  96
+#define LUMI_MAX_SSID       33
+#define LUMI_MAX_PASS       65
+#define LUMI_DISABLED_BUF   512
+
+typedef struct {
+    prism_mode_t prism_mode;
+    uint8_t brightness;          /* 16..255 */
+    bool carousel_enabled;
+    uint16_t carousel_interval_s;/* 10..3600 */
+    bool tap_enabled;
+    uint8_t tap_sensitivity;     /* 0=low, 1=med, 2=high */
+    bool sleep_enabled;
+    uint8_t sleep_start_hour;    /* 0..23 */
+    uint8_t sleep_end_hour;      /* 0..23 */
+    int8_t tz_offset_h;          /* -12..+14, default +8 */
+    char last_clip[LUMI_MAX_CLIP_NAME];
+    char wifi_ssid[LUMI_MAX_SSID];
+    char wifi_pass[LUMI_MAX_PASS];
+    char disabled_clips[LUMI_DISABLED_BUF]; /* '\n'-delimited disabled clip names */
+} lumi_settings_t;
+
+void settings_nvs_init(void);
+void settings_nvs_load(lumi_settings_t *out);
+void settings_nvs_save(const lumi_settings_t *in);
+void settings_nvs_save_last_clip(const char *clip_name);
+void settings_nvs_save_wifi(const char *ssid, const char *pass);
+
+bool settings_is_clip_disabled(const lumi_settings_t *s, const char *clip_name);
+void settings_set_clip_disabled(lumi_settings_t *s, const char *clip_name, bool disabled);

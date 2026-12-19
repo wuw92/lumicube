@@ -1,0 +1,5 @@
+dependencies:
+  idf: ">=5.4"
+  espressif/esp_lcd_sh8601: "^2.0"
+  espressif/esp_new_jpeg: "^0.6"
+  espressif/mdns: "^1.8"
