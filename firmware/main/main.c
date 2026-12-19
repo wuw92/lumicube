@@ -40,8 +40,8 @@ static bool s_manual_wake = false;
 static int s_last_sleep_hour = -1;
 
 static void show_toast(int64_t now_us, const char *l1, const char *l2) {
-    snprintf(s_toast_l1, sizeof(s_toast_l1), "%s", l1 ? l1 : "");
-    snprintf(s_toast_l2, sizeof(s_toast_l2), "%s", l2 ? l2 : "");
+    snprintf(s_toast_l1, sizeof(s_toast_l1), "%.39s", l1 ? l1 : "");
+    snprintf(s_toast_l2, sizeof(s_toast_l2), "%.39s", l2 ? l2 : "");
     s_toast_until_us = now_us + TOAST_SHOW_US;
 }
 

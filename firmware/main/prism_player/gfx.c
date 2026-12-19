@@ -428,13 +428,13 @@ void gfx_render_hud(uint16_t *fb, const hud_info_t *info) {
     }
     gfx_draw_text_centered(fb, 240, 378, clip_line, 2, gfx_rgb565(240, 245, 255), 245);
 
-    char sub1[56];
+    char sub1[64];
     if (info->wifi_on && info->wifi_ip && info->wifi_ip[0]) {
         if (info->wifi_ap_mode) {
-            snprintf(sub1, sizeof(sub1), "AP %s | %s",
+            snprintf(sub1, sizeof(sub1), "AP %.18s | %.16s",
                      info->wifi_ssid ? info->wifi_ssid : "LumiCube", info->wifi_ip);
         } else {
-            snprintf(sub1, sizeof(sub1), "WIFI %s", info->wifi_ip);
+            snprintf(sub1, sizeof(sub1), "WIFI %.24s", info->wifi_ip);
         }
     } else {
         snprintf(sub1, sizeof(sub1), "WIFI OFF  BRI %u%%", (unsigned)(info->brightness * 100 / 255));
@@ -472,7 +472,7 @@ void gfx_render_wifi_card(uint16_t *fb, bool ap_mode, const char *ssid, const ch
     gfx_draw_text_centered(fb, 240, 218, line1, 2, gfx_rgb565(235, 242, 252), 245);
 
     char line2[48];
-    snprintf(line2, sizeof(line2), "http://%s", (ip && ip[0]) ? ip : "...");
+    snprintf(line2, sizeof(line2), "http://%.32s", (ip && ip[0]) ? ip : "...");
     gfx_draw_text_centered(fb, 240, 250, line2, 2, gfx_rgb565(120, 215, 255), 250);
 
     gfx_draw_text_centered(fb, 240, 286, ap_mode ? "Connect AP to configure" : "or http://lumicube.local",
