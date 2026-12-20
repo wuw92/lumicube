@@ -259,6 +259,10 @@ static esp_err_t h_api_status(httpd_req_t *req) {
         cJSON_AddNumberToObject(cfg, "sleep_start_hour", s_cfg->sleep_start_hour);
         cJSON_AddNumberToObject(cfg, "sleep_end_hour", s_cfg->sleep_end_hour);
         cJSON_AddNumberToObject(cfg, "tz_offset_h", s_cfg->tz_offset_h);
+        cJSON_AddNumberToObject(cfg, "scene", (int)s_cfg->scene);
+        cJSON_AddNumberToObject(cfg, "theme_id", s_cfg->theme_id);
+        cJSON_AddStringToObject(cfg, "memo_title", s_cfg->memo_title);
+        cJSON_AddStringToObject(cfg, "memo_sub", s_cfg->memo_sub);
         cJSON_AddStringToObject(cfg, "wifi_ssid", s_cfg->wifi_ssid);
     }
     return send_json(req, 200, j);
@@ -479,6 +483,20 @@ static esp_err_t h_api_settings_post(httpd_req_t *req) {
     if ((v = cJSON_GetObjectItem(j, "tz_offset_h")) && cJSON_IsNumber(v)) {
         int tz = v->valueint;
         if (tz >= -12 && tz <= 14) s_cfg->tz_offset_h = (int8_t)tz;
+    }
+    if ((v = cJSON_GetObjectItem(j, "scene")) && cJSON_IsNumber(v)) {
+        int sc = v->valueint;
+        if (sc >= 0 && sc < LUMI_SCENE_COUNT) s_cfg->scene = (lumi_scene_t)sc;
+    }
+    if ((v = cJSON_GetObjectItem(j, "theme_id")) && cJSON_IsNumber(v)) {
+        int th = v->valueint;
+        if (th >= 0 && th <= 3) s_cfg->theme_id = (uint8_t)th;
+    }
+    if ((v = cJSON_GetObjectItem(j, "memo_title")) && cJSON_IsString(v)) {
+        snprintf(s_cfg->memo_title, sizeof(s_cfg->memo_title), "%.39s", v->valuestring);
+    }
+    if ((v = cJSON_GetObjectItem(j, "memo_sub")) && cJSON_IsString(v)) {
+        snprintf(s_cfg->memo_sub, sizeof(s_cfg->memo_sub), "%.47s", v->valuestring);
     }
 
     settings_nvs_save(s_cfg);
@@ -717,6 +735,54 @@ void wifi_web_stop(void) {
     s_sta_connected = false;
     s_ip[0] = '\0';
     ESP_LOGI(TAG, "Wi-Fi management stopped");
+}
+
+bool wifi_web_connect_sta_sync(const char *ssid, const char *pass,
+                               char *out_ip, size_t ip_sz, int timeout_ms) {
+    if (!s_inited || !ssid || !ssid[0]) return false;
+    if (s_active) wifi_web_stop();
+
+    if (s_cfg) {
+        snprintf(s_cfg->wifi_ssid, sizeof(s_cfg->wifi_ssid), "%.32s", ssid);
+        snprintf(s_cfg->wifi_pass, sizeof(s_cfg->wifi_pass), "%.64s", pass ? pass : "");
+        settings_nvs_save_wifi(s_cfg->wifi_ssid, s_cfg->wifi_pass);
+    }
+
+    s_active = true;
+    s_ap_mode = false;
+    s_sta_connected = false;
+    s_ip[0] = '\0';
+    snprintf(s_ssid, sizeof(s_ssid), "%.32s", ssid);
+
+    wifi_config_t sta_cfg;
+    memset(&sta_cfg, 0, sizeof(sta_cfg));
+    snprintf((char *)sta_cfg.sta.ssid, sizeof(sta_cfg.sta.ssid), "%.31s", ssid);
+    if (pass && pass[0]) {
+        snprintf((char *)sta_cfg.sta.password, sizeof(sta_cfg.sta.password), "%.63s", pass);
+        sta_cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+    } else {
+        sta_cfg.sta.threshold.authmode = WIFI_AUTH_OPEN;
+    }
+
+    xEventGroupClearBits(s_wifi_eg, BIT_STA_GOT_IP | BIT_STA_FAIL);
+    s_sta_retries = 0;
+
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta_cfg));
+    ESP_ERROR_CHECK(esp_wifi_start());
+
+    EventBits_t bits = xEventGroupWaitBits(s_wifi_eg, BIT_STA_GOT_IP | BIT_STA_FAIL,
+                                           pdFALSE, pdFALSE, pdMS_TO_TICKS(timeout_ms));
+    if (bits & BIT_STA_GOT_IP) {
+        start_mdns();
+        start_sntp();
+        start_http_server();
+        if (out_ip && ip_sz > 0) snprintf(out_ip, ip_sz, "%.19s", s_ip);
+        return true;
+    }
+
+    wifi_web_stop();
+    return false;
 }
 
 bool wifi_web_is_active(void) {

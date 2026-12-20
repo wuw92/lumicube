@@ -13,6 +13,7 @@ idf_component_register(
         "prism_player/gfx.c"
         "prism_player/prism_player.c"
         "wifi_web/wifi_web.c"
+        "wifi_web/serial_prov.c"
     INCLUDE_DIRS
         "."
         "settings_nvs"
@@ -36,6 +37,7 @@ idf_component_register(
         esp_event
         esp_netif
         esp_http_server
+        esp_driver_usb_serial_jtag
         lwip
         json
 )

@@ -110,6 +110,42 @@ canvas#prevCanvas{width:280px;height:280px;max-width:100%;background:#000;border
   <!-- TAB 1: CLIPS -->
   <section id="tab-clips" class="panel active">
     <div class="card">
+      <h2>全息显示场景 <span class="badge">V2</span></h2>
+      <div class="grid2">
+        <div class="field">
+          <label>当前模式</label>
+          <select id="cfgScene" onchange="toggleMemoBox()">
+            <option value="0">片源放映 (.prism)</option>
+            <option value="1">全息悬浮时钟</option>
+            <option value="2">全息霓虹留言板</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>全息主题配色（时钟/留言板）</label>
+          <select id="cfgTheme">
+            <option value="0">青蓝全息 (Cyan)</option>
+            <option value="1">琥珀金 (Amber)</option>
+            <option value="2">赛博紫 (Violet)</option>
+            <option value="3">极简白 (White)</option>
+          </select>
+        </div>
+      </div>
+      <div id="memoBox" style="display:none">
+        <div class="grid2">
+          <div class="field"><label>主标题 (ASCII 英文/数字)</label><input type="text" id="cfgMemoT" maxlength="39" placeholder="FOCUS"></div>
+          <div class="field"><label>副标题</label><input type="text" id="cfgMemoS" maxlength="47" placeholder="LUMICUBE"></div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+          <button class="btn-sm" onclick="setMemoPreset('FOCUS','DEEP WORK')">FOCUS</button>
+          <button class="btn-sm" onclick="setMemoPreset('MEETING','ON CALL')">MEETING</button>
+          <button class="btn-sm" onclick="setMemoPreset('BUSY','DO NOT DISTURB')">BUSY</button>
+          <button class="btn-sm" onclick="setMemoPreset('CHILL','RELAX MODE')">CHILL</button>
+        </div>
+      </div>
+      <button class="btn-pri" onclick="saveScene()" style="width:100%">应用显示场景</button>
+    </div>
+
+    <div class="card">
       <h2>存储空间 <span class="badge" id="stStorageType">内置存储</span></h2>
       <div class="bar-bg"><div class="bar-fg" id="stBar"></div></div>
       <div class="sub" id="stSpace">读取中...</div>
@@ -316,6 +352,11 @@ async function refreshAll(){
       $('cfgSlpS').value=s.sleep_start_hour;
       $('cfgSlpE').value=s.sleep_end_hour;
       $('cfgTz').value=s.tz_offset_h;
+      if(s.scene!==undefined) $('cfgScene').value=String(s.scene);
+      if(s.theme_id!==undefined) $('cfgTheme').value=String(s.theme_id);
+      if(s.memo_title!==undefined && !$('cfgMemoT').matches(':focus')) $('cfgMemoT').value=s.memo_title;
+      if(s.memo_sub!==undefined && !$('cfgMemoS').matches(':focus')) $('cfgMemoS').value=s.memo_sub;
+      toggleMemoBox();
       if(s.wifi_ssid && !$('wifiSsid').value) $('wifiSsid').value=s.wifi_ssid;
     }
     renderClips(cl.clips||[]);
@@ -678,6 +719,25 @@ async function generatePrism(doUpload){
 }
 
 /* ===== Settings & System ===== */
+function toggleMemoBox(){
+  $('memoBox').style.display=($('cfgScene').value==='2')?'block':'none';
+}
+function setMemoPreset(t,s){
+  $('cfgMemoT').value=t;$('cfgMemoS').value=s;
+}
+async function saveScene(){
+  const body={
+    scene:Number($('cfgScene').value),
+    theme_id:Number($('cfgTheme').value),
+    memo_title:$('cfgMemoT').value.trim()||'FOCUS',
+    memo_sub:$('cfgMemoS').value.trim()
+  };
+  try{
+    await api('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    toast('显示场景已切换');refreshAll();
+  }catch(e){toast(e.message);}
+}
+
 async function saveSettings(){
   const body={
     prism_mode:Number($('cfgMode').value),
@@ -689,7 +749,11 @@ async function saveSettings(){
     sleep_enabled:$('cfgSlpEn').checked,
     sleep_start_hour:Number($('cfgSlpS').value),
     sleep_end_hour:Number($('cfgSlpE').value),
-    tz_offset_h:Number($('cfgTz').value)
+    tz_offset_h:Number($('cfgTz').value),
+    scene:Number($('cfgScene').value),
+    theme_id:Number($('cfgTheme').value),
+    memo_title:$('cfgMemoT').value.trim()||'FOCUS',
+    memo_sub:$('cfgMemoS').value.trim()
   };
   try{
     await api('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});

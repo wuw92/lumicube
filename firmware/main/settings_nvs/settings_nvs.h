@@ -8,6 +8,15 @@
 #define LUMI_MAX_SSID       33
 #define LUMI_MAX_PASS       65
 #define LUMI_DISABLED_BUF   512
+#define LUMI_MAX_MEMO_TITLE 40
+#define LUMI_MAX_MEMO_SUB   48
+
+typedef enum {
+    LUMI_SCENE_PLAYER = 0,  /* .prism clip playback (default) */
+    LUMI_SCENE_CLOCK  = 1,  /* V2: Holographic floating clock */
+    LUMI_SCENE_MEMO   = 2,  /* V2: Holographic neon message board */
+    LUMI_SCENE_COUNT  = 3,
+} lumi_scene_t;
 
 typedef struct {
     prism_mode_t prism_mode;
@@ -20,6 +29,10 @@ typedef struct {
     uint8_t sleep_start_hour;    /* 0..23 */
     uint8_t sleep_end_hour;      /* 0..23 */
     int8_t tz_offset_h;          /* -12..+14, default +8 */
+    lumi_scene_t scene;          /* V2: active display scene */
+    uint8_t theme_id;            /* V2: 0=Cyan, 1=Amber, 2=Violet, 3=White */
+    char memo_title[LUMI_MAX_MEMO_TITLE];
+    char memo_sub[LUMI_MAX_MEMO_SUB];
     char last_clip[LUMI_MAX_CLIP_NAME];
     char wifi_ssid[LUMI_MAX_SSID];
     char wifi_pass[LUMI_MAX_PASS];

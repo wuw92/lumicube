@@ -495,3 +495,145 @@ void gfx_render_shutdown(uint16_t *fb) {
     gfx_draw_line_aa(fb, 240, 174, 240, 210, 4.0f, gfx_rgb565(255, 140, 140), 250);
     gfx_draw_text_centered(fb, 240, 280, "SHUTTING DOWN...", 2, gfx_rgb565(235, 240, 248), 245);
 }
+
+typedef struct {
+    uint16_t primary;
+    uint16_t secondary;
+    uint16_t glow;
+} holo_theme_t;
+
+static holo_theme_t get_theme(uint8_t theme_id) {
+    switch (theme_id) {
+        case 1:  /* Amber Gold */
+            return (holo_theme_t){ gfx_rgb565(255, 205, 90), gfx_rgb565(255, 130, 50), gfx_rgb565(210, 120, 20) };
+        case 2:  /* Cyber Violet */
+            return (holo_theme_t){ gfx_rgb565(215, 135, 255), gfx_rgb565(100, 215, 255), gfx_rgb565(135, 55, 225) };
+        case 3:  /* Pure White */
+            return (holo_theme_t){ gfx_rgb565(245, 250, 255), gfx_rgb565(165, 185, 210), gfx_rgb565(120, 140, 170) };
+        case 0:  /* Cyan (default) */
+        default:
+            return (holo_theme_t){ gfx_rgb565(85, 230, 255), gfx_rgb565(170, 125, 255), gfx_rgb565(25, 115, 225) };
+    }
+}
+
+void gfx_render_clock(uint16_t *fb, float t_sec, const rtc_time_t *rtc,
+                      const battery_status_t *bat, uint8_t theme_id) {
+    gfx_clear(fb);
+    holo_theme_t th = get_theme(theme_id);
+
+    float cy = 240.0f + sinf(t_sec * 1.1f) * 8.0f;
+    float cx = 240.0f;
+
+    /* Subtle holographic aura behind the clock ring */
+    gfx_fill_circle_aa(fb, cx, cy, 186.0f, th.glow, 22);
+    gfx_fill_circle_aa(fb, cx, cy, 162.0f, gfx_rgb565(0, 0, 0), 240);
+
+    /* 60-tick orbital second ring */
+    int cur_sec = (rtc && rtc->valid) ? rtc->second : ((int)t_sec % 60);
+    for (int i = 0; i < 60; i++) {
+        float ang = ((float)i / 60.0f) * 6.2831853f - 1.5707963f;
+        float r0 = (i % 5 == 0) ? 168.0f : 174.0f;
+        float r1 = 182.0f;
+        float x0 = cx + cosf(ang) * r0, y0 = cy + sinf(ang) * r0;
+        float x1 = cx + cosf(ang) * r1, y1 = cy + sinf(ang) * r1;
+        bool active = (i <= cur_sec);
+        uint8_t a = active ? ((i % 5 == 0) ? 235 : 155) : ((i % 5 == 0) ? 55 : 28);
+        gfx_draw_line_aa(fb, x0, y0, x1, y1, (i % 5 == 0) ? 1.8f : 1.0f,
+                         active ? th.primary : th.secondary, a);
+    }
+
+    /* Orbiting luminous second bead */
+    float sec_f = (rtc && rtc->valid) ? (float)rtc->second : fmodf(t_sec, 60.0f);
+    float bead_ang = (sec_f / 60.0f) * 6.2831853f - 1.5707963f;
+    float bx = cx + cosf(bead_ang) * 176.0f;
+    float by = cy + sinf(bead_ang) * 176.0f;
+    gfx_fill_circle_aa(fb, bx, by, 10.0f, th.primary, 75);
+    gfx_fill_circle_aa(fb, bx, by, 4.5f, gfx_rgb565(250, 253, 255), 250);
+
+    /* Main HH:MM digits */
+    char hhmm[16] = "--:--";
+    char ss[8] = "--";
+    char date_str[32] = "SYNC VIA WI-FI";
+    static const char *wdays[7] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
+    if (rtc && rtc->valid) {
+        snprintf(hhmm, sizeof(hhmm), "%02d:%02d", rtc->hour, rtc->minute);
+        snprintf(ss, sizeof(ss), "%02d", rtc->second);
+        int wd = (rtc->weekday >= 0 && rtc->weekday < 7) ? rtc->weekday : 0;
+        snprintf(date_str, sizeof(date_str), "%04d-%02d-%02d %s",
+                 rtc->year, rtc->month, rtc->day, wdays[wd]);
+    }
+
+    int ty = (int)cy - 34;
+    gfx_draw_text_centered(fb, 240, ty + 2, hhmm, 9, th.glow, 90);
+    gfx_draw_text_centered(fb, 240, ty, hhmm, 9, th.primary, 250);
+
+    /* Seconds & date */
+    gfx_draw_text_centered(fb, 240, (int)cy + 46, ss, 3, th.secondary, 230);
+    gfx_draw_text_centered(fb, 240, (int)cy - 82, date_str, 2, gfx_rgb565(215, 228, 245), 215);
+
+    /* Battery status at bottom of ring */
+    if (bat && bat->valid) {
+        char bstr[24];
+        snprintf(bstr, sizeof(bstr), "BAT %u%%%s", bat->percent, bat->charging ? "+" : "");
+        uint16_t bcol = (bat->percent <= 15 && !bat->charging)
+                        ? gfx_rgb565(255, 95, 95)
+                        : gfx_rgb565(135, 235, 165);
+        gfx_draw_text_centered(fb, 240, (int)cy + 94, bstr, 2, bcol, 210);
+    }
+}
+
+void gfx_render_memo(uint16_t *fb, float t_sec, const char *title,
+                     const char *sub, uint8_t theme_id) {
+    gfx_clear(fb);
+    holo_theme_t th = get_theme(theme_id);
+
+    const char *t = (title && title[0]) ? title : "FOCUS";
+    const char *s = (sub && sub[0]) ? sub : "";
+
+    float dy = sinf(t_sec * 1.45f) * 14.0f;
+    float pulse = 0.5f + 0.5f * sinf(t_sec * 2.2f);
+    float cy = 240.0f + dy;
+
+    /* Soft holographic center glow */
+    gfx_fill_circle_aa(fb, 240.0f, cy, 130.0f + pulse * 16.0f, th.glow, 30);
+
+    /* Floating neon corner brackets */
+    float bx0 = 56.0f, bx1 = 424.0f;
+    float by0 = cy - 92.0f, by1 = cy + 92.0f;
+    float arm = 26.0f;
+    uint8_t ba = (uint8_t)(165 + pulse * 75);
+    gfx_draw_line_aa(fb, bx0, by0, bx0 + arm, by0, 2.0f, th.secondary, ba);
+    gfx_draw_line_aa(fb, bx0, by0, bx0, by0 + arm, 2.0f, th.secondary, ba);
+    gfx_draw_line_aa(fb, bx1, by0, bx1 - arm, by0, 2.0f, th.secondary, ba);
+    gfx_draw_line_aa(fb, bx1, by0, bx1, by0 + arm, 2.0f, th.secondary, ba);
+    gfx_draw_line_aa(fb, bx0, by1, bx0 + arm, by1, 2.0f, th.secondary, ba);
+    gfx_draw_line_aa(fb, bx0, by1, bx0, by1 - arm, 2.0f, th.secondary, ba);
+    gfx_draw_line_aa(fb, bx1, by1, bx1 - arm, by1, 2.0f, th.secondary, ba);
+    gfx_draw_line_aa(fb, bx1, by1, bx1, by1 - arm, 2.0f, th.secondary, ba);
+
+    /* Auto-scale title to fit cleanly inside 360px */
+    size_t tlen = strlen(t);
+    int scale = 6;
+    if (tlen > 14) scale = 3;
+    else if (tlen > 10) scale = 4;
+    else if (tlen > 7) scale = 5;
+
+    int ty = (int)cy - (s[0] ? (7 * scale / 2 + 14) : (7 * scale / 2));
+    gfx_draw_text_centered(fb, 240, ty + 3, t, scale, th.glow, 95);
+    gfx_draw_text_centered(fb, 240, ty, t, scale, th.primary, 250);
+
+    if (s[0]) {
+        int sscale = (strlen(s) > 22) ? 2 : 3;
+        gfx_draw_text_centered(fb, 240, (int)cy + 34, s, sscale, gfx_rgb565(225, 236, 250), 225);
+    }
+
+    /* Gentle drifting starlight particles */
+    for (int i = 0; i < 6; i++) {
+        float ang = t_sec * 0.7f + (float)i * 1.0471975f;
+        float px = 240.0f + cosf(ang) * 165.0f;
+        float py = cy + sinf(ang * 1.3f) * 115.0f;
+        float r = 2.8f + 1.8f * sinf(t_sec * 2.5f + (float)i);
+        gfx_fill_circle_aa(fb, px, py, r + 3.0f, th.primary, 50);
+        gfx_fill_circle_aa(fb, px, py, r, gfx_rgb565(245, 250, 255), 225);
+    }
+}

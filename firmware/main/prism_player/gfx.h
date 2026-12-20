@@ -42,6 +42,14 @@ void gfx_draw_text_centered(uint16_t *fb, int cx, int y, const char *str, int sc
 void gfx_render_standby(uint16_t *fb, float t_sec, bool wifi_on, bool wifi_ap,
                         const char *wifi_ssid, const char *wifi_ip);
 
+/* V2: Holographic floating clock (pure black background) */
+void gfx_render_clock(uint16_t *fb, float t_sec, const rtc_time_t *rtc,
+                      const battery_status_t *bat, uint8_t theme_id);
+
+/* V2: Holographic neon message board / desk status sign (pure black background) */
+void gfx_render_memo(uint16_t *fb, float t_sec, const char *title,
+                     const char *sub, uint8_t theme_id);
+
 /* Semi-transparent HUD overlay (PWR short press / Direct tap) */
 void gfx_render_hud(uint16_t *fb, const hud_info_t *info);
 

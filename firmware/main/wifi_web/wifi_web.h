@@ -35,3 +35,5 @@ void wifi_web_start(void);
 void wifi_web_stop(void);
 bool wifi_web_is_active(void);
 wifi_status_t wifi_web_get_status(void);
+bool wifi_web_connect_sta_sync(const char *ssid, const char *pass,
+                               char *out_ip, size_t ip_sz, int timeout_ms);

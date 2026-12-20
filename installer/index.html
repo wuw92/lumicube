@@ -107,7 +107,51 @@
         <a href="https://github.com/wuw92/lumicube" target="_blank" rel="noopener">GitHub 源码</a>
       </div>
       <div class="warn">
-        如端口无法自动进入下载模式：按住板子上的 <strong>BOOT</strong> 键，再插上 USB-C，松开 BOOT 后点击上方按钮；刷完请重新插拔上电。
+        如端口无法自动进入下载模式：按住板子上的 <strong>BOOT</strong> 键，再插上 USB-C，松开 BOOT 后点击上方按钮；刷完支持 <strong>Improv Wi-Fi</strong> 自动弹窗配网，也可直接在下方通过 USB 写入初始配置。
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>刷后一键写入配置（WebSerial · 免切热点）</h2>
+      <p class="meta" style="margin:0 0 14px">刷完固件无需拔线，直接通过同一根 USB-C 写入 Wi-Fi、棱镜朝向、初始显示模式与留言板文案。</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+        <div>
+          <label class="meta" style="display:block;margin-bottom:4px">Wi-Fi 名称 (SSID)</label>
+          <input id="wsSsid" type="text" placeholder="2.4GHz Wi-Fi（留空不改）" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b0f18;color:var(--text)">
+        </div>
+        <div>
+          <label class="meta" style="display:block;margin-bottom:4px">Wi-Fi 密码</label>
+          <input id="wsPass" type="password" placeholder="Wi-Fi 密码" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b0f18;color:var(--text)">
+        </div>
+        <div>
+          <label class="meta" style="display:block;margin-bottom:4px">棱镜观看方向</label>
+          <select id="wsMode" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b0f18;color:var(--text)">
+            <option value="0">棱镜·按键侧（默认）</option>
+            <option value="1">棱镜·USB侧</option>
+            <option value="2">直视（无棱镜）</option>
+          </select>
+        </div>
+        <div>
+          <label class="meta" style="display:block;margin-bottom:4px">初始显示场景</label>
+          <select id="wsScene" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b0f18;color:var(--text)">
+            <option value="0">片源放映（预装 2 段全息片源）</option>
+            <option value="1">全息悬浮时钟</option>
+            <option value="2">全息霓虹留言板</option>
+          </select>
+        </div>
+        <div>
+          <label class="meta" style="display:block;margin-bottom:4px">留言板主标题</label>
+          <input id="wsMemoT" type="text" value="FOCUS" maxlength="39" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b0f18;color:var(--text)">
+        </div>
+        <div>
+          <label class="meta" style="display:block;margin-bottom:4px">默认亮度 (16–255)</label>
+          <input id="wsBri" type="number" min="16" max="255" value="224" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b0f18;color:var(--text)">
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="btn-fallback" style="padding:9px 18px;font-size:14px" onclick="wsRead()">连接 USB 读取当前配置</button>
+        <button class="btn-fallback" style="padding:9px 18px;font-size:14px;background:linear-gradient(135deg,#35d68a,#20b36e)" onclick="wsWrite()">写入配置到设备</button>
+        <span id="wsStatus" class="meta"></span>
       </div>
     </section>
 
@@ -126,9 +170,85 @@
       <h2>Wi-Fi 网页管理与内置素材转换</h2>
       <ul>
         <li>长按 <strong>BOOT 1.5 秒</strong> 开启 Wi-Fi 管理：首次自动开启热点 <strong>LumiCube-XXXX</strong>（访问 <code>http://192.168.4.1</code>），配网后支持局域网 <code>http://lumicube.local</code>。</li>
-        <li>网页内可直接拖拽上传 <code>.prism</code> 片源，或直接拖入任意 <strong>PNG / JPG / MP4</strong> 实时加棱镜动效并一键编码上传播放。</li>
+        <li>网页内可直接拖拽上传 <code>.prism</code> 片源，或直接拖入任意 <strong>PNG / JPG / MP4</strong> 实时加棱镜动效并一键编码上传播放，也可一键切换 <strong>全息悬浮时钟 / 霓虹留言板</strong>。</li>
       </ul>
     </section>
   </main>
+  <script>
+    let serialPort = null;
+    async function ensurePort() {
+      if (!('serial' in navigator)) throw new Error('请使用桌面 Chrome / Edge（支持 WebSerial）');
+      if (!serialPort) {
+        serialPort = await navigator.serial.requestPort();
+        await serialPort.open({ baudRate: 115200 });
+      }
+      return serialPort;
+    }
+    async function serialCmd(cmd, timeoutMs = 18000) {
+      const port = await ensurePort();
+      const writer = port.writable.getWriter();
+      await writer.write(new TextEncoder().encode(cmd + '\n'));
+      writer.releaseLock();
+
+      const reader = port.readable.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      const deadline = Date.now() + timeoutMs;
+      try {
+        while (Date.now() < deadline) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          for (const line of buf.split(/\r?\n/)) {
+            if (line.startsWith('LUMI_OK ')) return JSON.parse(line.slice(8));
+            if (line.startsWith('LUMI_ERR ')) throw new Error(line.slice(9));
+          }
+          const lastNl = buf.lastIndexOf('\n');
+          if (lastNl >= 0) buf = buf.slice(lastNl + 1);
+        }
+        throw new Error('设备响应超时，请确认已刷入固件并重新插拔 USB');
+      } finally {
+        reader.releaseLock();
+      }
+    }
+    async function wsRead() {
+      const st = document.getElementById('wsStatus');
+      st.textContent = '正在读取设备配置...';
+      try {
+        const j = await serialCmd('LUMI_GET', 5000);
+        document.getElementById('wsMode').value = String(j.prism_mode ?? 0);
+        document.getElementById('wsScene').value = String(j.scene ?? 0);
+        document.getElementById('wsBri').value = String(j.brightness ?? 224);
+        if (j.memo_title) document.getElementById('wsMemoT').value = j.memo_title;
+        if (j.wifi_ssid) document.getElementById('wsSsid').value = j.wifi_ssid;
+        st.textContent = j.ip ? ('已读取 · 当前 IP: http://' + j.ip) : '已读取设备配置';
+      } catch (e) { st.textContent = '失败: ' + e.message; }
+    }
+    async function wsWrite() {
+      const st = document.getElementById('wsStatus');
+      st.textContent = '正在写入配置（若填了 Wi-Fi 将等待联网）...';
+      try {
+        const payload = {
+          prism_mode: Number(document.getElementById('wsMode').value),
+          scene: Number(document.getElementById('wsScene').value),
+          brightness: Number(document.getElementById('wsBri').value) || 224,
+          memo_title: document.getElementById('wsMemoT').value.trim() || 'FOCUS',
+        };
+        const ssid = document.getElementById('wsSsid').value.trim();
+        if (ssid) {
+          payload.wifi_ssid = ssid;
+          payload.wifi_pass = document.getElementById('wsPass').value;
+        }
+        const j = await serialCmd('LUMI_SET ' + JSON.stringify(payload), 20000);
+        if (j.wifi_connected && j.ip) {
+          st.innerHTML = '写入成功！已连网：<a href="http://' + j.ip + '" target="_blank" style="color:#4fd1ff">http://' + j.ip + '</a>';
+        } else if (ssid) {
+          st.textContent = '配置已保存，但 Wi-Fi 连接失败（请检查 SSID/密码是否为 2.4GHz）';
+        } else {
+          st.textContent = '配置已写入 NVS 并立即生效！';
+        }
+      } catch (e) { st.textContent = '失败: ' + e.message; }
+    }
+  </script>
 </body>
 </html>

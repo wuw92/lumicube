@@ -13,6 +13,7 @@
 #include "prism_player.h"
 #include "gfx.h"
 #include "wifi_web.h"
+#include "serial_prov.h"
 
 static const char *TAG = "lumicube";
 
@@ -167,6 +168,11 @@ void app_main(void) {
     };
     wifi_web_init(&s_settings, &hooks);
 
+    const serial_prov_hooks_t sp_hooks = {
+        .on_settings_changed = hook_settings_changed,
+    };
+    serial_prov_start(&s_settings, &sp_hooks);
+
     int64_t next_frame_us = esp_timer_get_time();
 
     while (1) {
@@ -192,6 +198,10 @@ void app_main(void) {
         }
         if (s_req_play) {
             s_req_play = false;
+            if (s_settings.scene != LUMI_SCENE_PLAYER) {
+                s_settings.scene = LUMI_SCENE_PLAYER;
+                settings_nvs_save(&s_settings);
+            }
             prism_player_reload_playlist(&s_settings);
             if (prism_player_play_by_name(s_req_play_name, &s_settings)) {
                 if (display_co5300_is_asleep()) display_co5300_wake();
@@ -223,10 +233,17 @@ void app_main(void) {
         }
         switch (bev) {
             case BTN_EV_KEY3_SHORT:
-                if (prism_player_next(&s_settings, false)) {
-                    show_toast(now_us, "NEXT CLIP", prism_player_current_name());
+                if (s_settings.scene == LUMI_SCENE_PLAYER) {
+                    if (prism_player_next(&s_settings, false)) {
+                        show_toast(now_us, "NEXT CLIP", prism_player_current_name());
+                    } else {
+                        show_toast(now_us, "NO CLIPS", "Hold BOOT 1.5s for Wi-Fi");
+                    }
                 } else {
-                    show_toast(now_us, "NO CLIPS", "Hold BOOT 1.5s for Wi-Fi");
+                    static const char *tnames[4] = { "CYAN", "AMBER GOLD", "CYBER VIOLET", "PURE WHITE" };
+                    s_settings.theme_id = (uint8_t)((s_settings.theme_id + 1) % 4);
+                    settings_nvs_save(&s_settings);
+                    show_toast(now_us, "THEME", tnames[s_settings.theme_id]);
                 }
                 break;
 
@@ -324,10 +341,16 @@ void app_main(void) {
         if (now_us >= next_frame_us) {
             int64_t period_us = 55555;
             wifi_status_t wst = wifi_web_get_status();
+            float t_sec = (float)now_us / 1000000.0f;
 
-            if (!prism_player_step(fb, now_us, &s_settings, &period_us)) {
+            if (s_settings.scene == LUMI_SCENE_CLOCK) {
+                gfx_render_clock(fb, t_sec, &rtc, &bat, s_settings.theme_id);
+                period_us = 50000; /* 20 fps */
+            } else if (s_settings.scene == LUMI_SCENE_MEMO) {
+                gfx_render_memo(fb, t_sec, s_settings.memo_title, s_settings.memo_sub, s_settings.theme_id);
+                period_us = 40000; /* 25 fps */
+            } else if (!prism_player_step(fb, now_us, &s_settings, &period_us)) {
                 /* No clips loaded: render built-in procedural holographic standby animation */
-                float t_sec = (float)now_us / 1000000.0f;
                 gfx_render_standby(fb, t_sec, wst.active, wst.ap_mode, wst.ssid, wst.ip);
                 period_us = 40000; /* 25 fps smooth vector standby */
             }
