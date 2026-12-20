@@ -3,6 +3,7 @@
 开源 40×40×40mm NPBS 分光棱镜全息放映机固件，基于 **ESP-IDF v5.4.1**，适配 **Waveshare ESP32-S3-Touch-AMOLED-2.16**（480×480 AMOLED + 8 MB PSRAM + 16 MB Flash）。
 
 - **网页一键安装器**：https://wuw92.github.io/lumicube/（Chrome / Edge WebSerial，免装环境）
+- **功能与使用指南**：[`docs/GUIDE.md`](docs/GUIDE.md)
 
 ---
 

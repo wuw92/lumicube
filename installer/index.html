@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>LumiCube V1 · 网页一键刷机安装器</title>
+  <title>LumiCube · 网页一键刷机安装器与功能说明</title>
   <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
   <style>
     :root {
@@ -85,25 +85,61 @@
       padding: 10px 14px;
       margin-top: 8px;
     }
+    .scene-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .scene-item {
+      background: #0b0f18;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .scene-item strong {
+      display: block;
+      font-size: 14px;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+    .scene-item p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    pre.code {
+      margin: 10px 0 0;
+      padding: 10px 12px;
+      background: #0b0f18;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 12px;
+      color: #cde7ff;
+      overflow-x: auto;
+      line-height: 1.5;
+    }
   </style>
 </head>
 <body>
   <main>
     <div class="hero">
       <div class="badge">Waveshare ESP32-S3-Touch-AMOLED-2.16 · 40mm NPBS 棱镜</div>
-      <h1>LumiCube V1</h1>
-      <p class="subtitle">12.9 MB 大容量内部存储（预装 2 段精选全息片源）· 流畅 .prism v1 放映引擎 · Wi-Fi 网页管理与纯前端素材转换器</p>
+      <h1>LumiCube</h1>
+      <p class="subtitle">开源全息桌面棱镜终端 · 12.9 MB 大容量存储（预装 2 段片源）· 5 大全息场景 · 双麦声场 &amp; 惯性物理核心 (HoloCore) · 浏览器内置素材转换器</p>
     </div>
 
     <section class="card flash-box">
       <esp-web-install-button manifest="./manifest.json">
-        <button slot="activate" class="btn-fallback">连接 USB 并一键刷入 LumiCube V1</button>
+        <button slot="activate" class="btn-fallback">连接 USB 并一键刷入 LumiCube</button>
         <span slot="unsupported">请使用桌面端 Chrome / Edge 浏览器（支持 WebSerial）打开此页面。</span>
         <span slot="not-allowed">WebSerial 仅支持 HTTPS 或 localhost 页面。</span>
       </esp-web-install-button>
       <div class="meta">
         当前版本：<span id="ver">__VERSION__</span> ·
-        <a href="./merged-firmware.bin" download>下载合并固件 (merged-firmware.bin)</a> ·
+        <a href="./merged-firmware.bin" download>下载合并固件</a> ·
+        <a href="https://github.com/wuw92/lumicube/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">完整使用指南</a> ·
         <a href="https://github.com/wuw92/lumicube" target="_blank" rel="noopener">GitHub 源码</a>
       </div>
       <div class="warn">
@@ -158,22 +194,50 @@
     </section>
 
     <section class="card">
+      <h2>五大显示场景（均支持 4 套全息主题配色）</h2>
+      <div class="scene-grid">
+        <div class="scene-item">
+          <strong>1. 片源放映 (.prism)</strong>
+          <p>12.9 MB 内置存储（预装 2 段全息片源），优先挂载 TF 卡，支持循环、定时轮播与断电记忆。</p>
+        </div>
+        <div class="scene-item">
+          <strong>2. 全息悬浮时钟</strong>
+          <p>纯黑底大字时间、日期与电量；连网自动 NTP 校时并写入板载 RTC，断电持续走时。</p>
+        </div>
+        <div class="scene-item">
+          <strong>3. 霓虹留言板</strong>
+          <p>自定义主/副标题（如 FOCUS / MEETING），支持网页端一键快捷预设。</p>
+        </div>
+        <div class="scene-item">
+          <strong>4. 实时动态光效 (25fps)</strong>
+          <p>内置极光星环、3D 星尘漩涡、悬浮黑胶声波 3 种板端程序化全息动效。</p>
+        </div>
+        <div class="scene-item">
+          <strong>5. HoloCore 声光核心</strong>
+          <p>ES7210 双麦声场定向 + QMI8658 惯性粒子甩动，拍手触发波纹并支持息屏唤醒。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
       <h2>按键与交互速查</h2>
       <ul>
-        <li><strong>KEY3（GPIO18）</strong>：短按切换下一段片源；长按 1 秒循环切换 <strong>棱镜·按键侧 / 棱镜·USB侧 / 直视模式</strong></li>
+        <li><strong>KEY3（GPIO18）</strong>：短按切下一段片源 / 切光效 / 切全息配色；长按 1 秒切换 <strong>棱镜·按键侧 / 棱镜·USB侧 / 直视模式</strong></li>
         <li><strong>BOOT（GPIO0）</strong>：短按循环调节屏幕亮度（夜间 / 低 / 中 / 高）；长按 1.5 秒开关 <strong>Wi-Fi 管理模式</strong></li>
-        <li><strong>PWR 键</strong>：短按显示 / 隐藏状态浮层（3 秒自动消失）；长按 2 秒 <strong>AXP2101 真软关机</strong></li>
-        <li><strong>轻敲桌面 / 棱镜顶部（QMI8658）</strong>：单击切换下一段片源（可在网页调整灵敏度或关闭）</li>
-        <li><strong>触控（CST9220）</strong>：棱镜模式自动锁定防误触；直视模式支持左右滑动换片、单击看状态浮层</li>
+        <li><strong>PWR 键</strong>：短按显示 / 隐藏状态浮层（电量、片名、IP，3 秒自动消失）；长按 2 秒 <strong>AXP2101 真软关机</strong></li>
+        <li><strong>轻敲桌面 / 棱镜顶部（QMI8658）</strong>：片源模式切下一段、光效模式切样式、HoloCore 激起声光波纹（网页可调灵敏度或关闭）</li>
+        <li><strong>触控与音效</strong>：棱镜模式自动锁定触控防误触（直视模式支持左右滑换片）；ES8311 提供操作微音效，空闲断功放零底噪（可静音）</li>
       </ul>
     </section>
 
     <section class="card">
-      <h2>Wi-Fi 网页管理与内置素材转换</h2>
+      <h2>Wi-Fi 控制台、素材转换与 Webhook 信标</h2>
       <ul>
-        <li>长按 <strong>BOOT 1.5 秒</strong> 开启 Wi-Fi 管理：首次自动开启热点 <strong>LumiCube-XXXX</strong>（访问 <code>http://192.168.4.1</code>），配网后支持局域网 <code>http://lumicube.local</code>。</li>
-        <li>网页内可直接拖拽上传 <code>.prism</code> 片源，或直接拖入任意 <strong>PNG / JPG / MP4</strong> 实时加棱镜动效并一键编码上传播放，也可一键切换 <strong>全息悬浮时钟 / 霓虹留言板</strong>。</li>
+        <li>长按 <strong>BOOT 1.5 秒</strong> 开启 Wi-Fi：首次自动启动热点 <strong>LumiCube-XXXX</strong>（<code>http://192.168.4.1</code>），配网后局域网访问 <code>http://lumicube.local</code>。</li>
+        <li><strong>纯前端素材转换器</strong>：网页内直接拖入 <strong>PNG / JPG / GIF / MP4</strong>，可调居中裁剪、纯黑压暗与棱镜动效，一键编码为 <code>.prism</code> 并上传播放。</li>
+        <li><strong>Webhook 环境信标</strong>：局域网向 <code>POST /api/signal</code> 推送 CI / AI Agent 状态，自动亮屏并弹出悬浮光条（到期自动消失）：</li>
       </ul>
+      <pre class="code">curl -X POST http://lumicube.local/api/signal -H "Content-Type: application/json" -d '{"label":"AGENT READY","color":"amber","ttl_sec":20}'</pre>
     </section>
   </main>
   <script>
