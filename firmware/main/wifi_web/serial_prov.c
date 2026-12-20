@@ -160,6 +160,27 @@ static void handle_improv_rpc(const uint8_t *data, uint8_t len) {
     improv_send_error(IMPROV_ERR_UNKNOWN);
 }
 
+static void handle_lumi_scan(void) {
+    wifi_scan_ap_t aps[16];
+    int n = wifi_web_scan_sync(aps, 16);
+    cJSON *j = cJSON_CreateObject();
+    cJSON *arr = cJSON_AddArrayToObject(j, "aps");
+    for (int i = 0; i < n; i++) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "ssid", aps[i].ssid);
+        cJSON_AddNumberToObject(o, "rssi", aps[i].rssi);
+        cJSON_AddBoolToObject(o, "sec", aps[i].secure);
+        cJSON_AddItemToArray(arr, o);
+    }
+    char *s = cJSON_PrintUnformatted(j);
+    cJSON_Delete(j);
+    if (s) {
+        write_raw((const uint8_t *)"LUMI_OK ", 8);
+        write_line(s);
+        free(s);
+    }
+}
+
 static void handle_lumi_get(void) {
     if (!s_cfg) return;
     wifi_status_t ws = wifi_web_get_status();
@@ -275,6 +296,8 @@ static void serial_prov_task(void *arg) {
                 const char *s = (const char *)line;
                 if (strcmp(s, "LUMI_GET") == 0) {
                     handle_lumi_get();
+                } else if (strcmp(s, "LUMI_SCAN") == 0) {
+                    handle_lumi_scan();
                 } else if (strncmp(s, "LUMI_SET ", 9) == 0) {
                     handle_lumi_set(s + 9);
                 }

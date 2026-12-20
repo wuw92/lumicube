@@ -149,15 +149,22 @@
 
     <section class="card">
       <h2>刷后一键写入配置（WebSerial · 免切热点）</h2>
-      <p class="meta" style="margin:0 0 14px">刷完固件无需拔线，直接通过同一根 USB-C 写入 Wi-Fi、棱镜朝向、初始显示模式与留言板文案。</p>
+      <p class="meta" style="margin:0 0 14px">刷完固件无需拔线，点击「连接 USB 并扫描」即可自动读取设备配置并由板子扫描附近 2.4GHz Wi-Fi 供下拉选择。</p>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
         <div>
-          <label class="meta" style="display:block;margin-bottom:4px">Wi-Fi 名称 (SSID)</label>
-          <input id="wsSsid" type="text" placeholder="2.4GHz Wi-Fi（留空不改）" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b0f18;color:var(--text)">
+          <label class="meta" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <span>Wi-Fi 名称 (2.4GHz)</span>
+            <a href="#" onclick="wsScan();return false" style="color:var(--accent);text-decoration:none;font-size:12px">↻ 重新扫描</a>
+          </label>
+          <select id="wsSsidSel" onchange="onSsidSelChange()" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b0f18;color:var(--text)">
+            <option value="">（点击下方连接 USB 自动扫描，或选手动输入）</option>
+            <option value="__manual__">手动输入 SSID（隐藏网络）...</option>
+          </select>
+          <input id="wsSsid" type="text" placeholder="输入 2.4GHz Wi-Fi 名称" style="display:none;margin-top:6px;width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b0f18;color:var(--text)">
         </div>
         <div>
           <label class="meta" style="display:block;margin-bottom:4px">Wi-Fi 密码</label>
-          <input id="wsPass" type="password" placeholder="Wi-Fi 密码" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b0f18;color:var(--text)">
+          <input id="wsPass" type="password" placeholder="Wi-Fi 密码（留空表示不修改）" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b0f18;color:var(--text)">
         </div>
         <div>
           <label class="meta" style="display:block;margin-bottom:4px">棱镜观看方向</label>
@@ -187,7 +194,7 @@
         </div>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <button class="btn-fallback" style="padding:9px 18px;font-size:14px" onclick="wsRead()">连接 USB 读取当前配置</button>
+        <button class="btn-fallback" style="padding:9px 18px;font-size:14px" onclick="wsRead()">连接 USB 并扫描 Wi-Fi</button>
         <button class="btn-fallback" style="padding:9px 18px;font-size:14px;background:linear-gradient(135deg,#35d68a,#20b36e)" onclick="wsWrite()">写入配置到设备</button>
         <span id="wsStatus" class="meta"></span>
       </div>
@@ -242,6 +249,7 @@
   </main>
   <script>
     let serialPort = null;
+    let savedSsidLoaded = '';
     async function ensurePort() {
       if (!('serial' in navigator)) throw new Error('请使用桌面 Chrome / Edge（支持 WebSerial）');
       if (!serialPort) {
@@ -277,6 +285,56 @@
         reader.releaseLock();
       }
     }
+    function onSsidSelChange() {
+      const sel = document.getElementById('wsSsidSel');
+      const inp = document.getElementById('wsSsid');
+      if (sel.value === '__manual__') {
+        inp.style.display = 'block';
+        inp.focus();
+      } else {
+        inp.style.display = 'none';
+        inp.value = sel.value;
+      }
+    }
+    function populateSsidDropdown(aps, savedSsid) {
+      const sel = document.getElementById('wsSsidSel');
+      sel.innerHTML = '';
+      const def = document.createElement('option');
+      def.value = '';
+      def.textContent = aps.length ? '（保持当前 Wi-Fi 不改）' : '（未扫到 2.4GHz 网络）';
+      sel.appendChild(def);
+      let matched = false;
+      for (const ap of aps) {
+        const opt = document.createElement('option');
+        opt.value = ap.ssid;
+        opt.textContent = ap.ssid + '  (' + ap.rssi + ' dBm' + (ap.sec ? ' 🔒' : '') + ')';
+        if (savedSsid && ap.ssid === savedSsid) { opt.selected = true; matched = true; }
+        sel.appendChild(opt);
+      }
+      if (savedSsid && !matched) {
+        const cur = document.createElement('option');
+        cur.value = savedSsid;
+        cur.textContent = savedSsid + '  (当前已保存)';
+        cur.selected = true;
+        sel.appendChild(cur);
+      }
+      const man = document.createElement('option');
+      man.value = '__manual__';
+      man.textContent = '手动输入 SSID（隐藏网络）...';
+      sel.appendChild(man);
+      document.getElementById('wsSsid').style.display = 'none';
+      document.getElementById('wsSsid').value = sel.value;
+    }
+    async function wsScan(savedSsid) {
+      const st = document.getElementById('wsStatus');
+      st.textContent = '正在扫描附近 2.4GHz Wi-Fi...';
+      try {
+        const res = await serialCmd('LUMI_SCAN', 10000);
+        const aps = res.aps || [];
+        populateSsidDropdown(aps, savedSsid || document.getElementById('wsSsid').value);
+        st.textContent = '已扫描到 ' + aps.length + ' 个 2.4GHz 网络，请从下拉列表选择';
+      } catch (e) { st.textContent = '扫描失败: ' + e.message; }
+    }
     async function wsRead() {
       const st = document.getElementById('wsStatus');
       st.textContent = '正在读取设备配置...';
@@ -286,13 +344,14 @@
         document.getElementById('wsScene').value = String(j.scene ?? 0);
         document.getElementById('wsBri').value = String(j.brightness ?? 224);
         if (j.memo_title) document.getElementById('wsMemoT').value = j.memo_title;
-        if (j.wifi_ssid) document.getElementById('wsSsid').value = j.wifi_ssid;
-        st.textContent = j.ip ? ('已读取 · 当前 IP: http://' + j.ip) : '已读取设备配置';
+        savedSsidLoaded = j.wifi_ssid || '';
+        await wsScan(savedSsidLoaded);
+        if (j.ip) st.textContent += ' · 当前 IP: http://' + j.ip;
       } catch (e) { st.textContent = '失败: ' + e.message; }
     }
     async function wsWrite() {
       const st = document.getElementById('wsStatus');
-      st.textContent = '正在写入配置（若填了 Wi-Fi 将等待联网）...';
+      st.textContent = '正在写入配置（若修改了 Wi-Fi 将等待联网）...';
       try {
         const payload = {
           prism_mode: Number(document.getElementById('wsMode').value),
@@ -300,15 +359,19 @@
           brightness: Number(document.getElementById('wsBri').value) || 224,
           memo_title: document.getElementById('wsMemoT').value.trim() || 'FOCUS',
         };
-        const ssid = document.getElementById('wsSsid').value.trim();
-        if (ssid) {
+        const selVal = document.getElementById('wsSsidSel').value;
+        const ssid = (selVal === '__manual__' ? document.getElementById('wsSsid').value : selVal).trim();
+        const pass = document.getElementById('wsPass').value;
+        const wifiChanged = ssid && (pass.length > 0 || ssid !== savedSsidLoaded);
+        if (wifiChanged) {
           payload.wifi_ssid = ssid;
-          payload.wifi_pass = document.getElementById('wsPass').value;
+          payload.wifi_pass = pass;
         }
         const j = await serialCmd('LUMI_SET ' + JSON.stringify(payload), 20000);
         if (j.wifi_connected && j.ip) {
+          savedSsidLoaded = ssid;
           st.innerHTML = '写入成功！已连网：<a href="http://' + j.ip + '" target="_blank" style="color:#4fd1ff">http://' + j.ip + '</a>';
-        } else if (ssid) {
+        } else if (wifiChanged) {
           st.textContent = '配置已保存，但 Wi-Fi 连接失败（请检查 SSID/密码是否为 2.4GHz）';
         } else {
           st.textContent = '配置已写入 NVS 并立即生效！';

@@ -574,10 +574,12 @@ static void stop_http_server(void) {
 
 /* ===== Wi-Fi Events & Lifecycle ===== */
 
+static volatile bool s_scanning = false;
+
 static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data) {
     (void)arg;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
+        if (!s_scanning) esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         s_sta_connected = false;
         if (s_sta_retries < MAX_STA_RETRIES && s_active && !s_ap_mode) {
@@ -755,6 +757,85 @@ bool wifi_web_connect_sta_sync(const char *ssid, const char *pass,
 
     wifi_web_stop();
     return false;
+}
+
+int wifi_web_scan_sync(wifi_scan_ap_t *out, int max_count) {
+    if (!s_inited || !out || max_count <= 0) return 0;
+
+    bool started_temp = false;
+    bool switched_apsta = false;
+    s_scanning = true;
+
+    if (!s_active) {
+        esp_wifi_set_mode(WIFI_MODE_STA);
+        if (esp_wifi_start() != ESP_OK) {
+            s_scanning = false;
+            return 0;
+        }
+        started_temp = true;
+    } else if (s_ap_mode) {
+        esp_wifi_set_mode(WIFI_MODE_APSTA);
+        switched_apsta = true;
+    }
+
+    wifi_scan_config_t sc = {
+        .ssid = NULL,
+        .bssid = NULL,
+        .channel = 0,
+        .show_hidden = false,
+        .scan_type = WIFI_SCAN_TYPE_ACTIVE,
+        .scan_time = { .active = { .min = 80, .max = 180 } },
+    };
+
+    int found = 0;
+    if (esp_wifi_scan_start(&sc, true) == ESP_OK) {
+        uint16_t ap_num = 0;
+        esp_wifi_scan_get_ap_num(&ap_num);
+        if (ap_num > 24) ap_num = 24;
+        if (ap_num > 0) {
+            wifi_ap_record_t *recs = calloc(ap_num, sizeof(wifi_ap_record_t));
+            if (recs) {
+                if (esp_wifi_scan_get_ap_records(&ap_num, recs) == ESP_OK) {
+                    /* Deduplicate by SSID, keeping strongest RSSI */
+                    for (uint16_t i = 0; i < ap_num; i++) {
+                        const char *ssid = (const char *)recs[i].ssid;
+                        if (!ssid[0]) continue;
+                        int dup = -1;
+                        for (int j = 0; j < found; j++) {
+                            if (strcmp(out[j].ssid, ssid) == 0) { dup = j; break; }
+                        }
+                        if (dup >= 0) {
+                            if (recs[i].rssi > out[dup].rssi) out[dup].rssi = recs[i].rssi;
+                        } else if (found < max_count) {
+                            snprintf(out[found].ssid, sizeof(out[found].ssid), "%.32s", ssid);
+                            out[found].rssi = recs[i].rssi;
+                            out[found].secure = (recs[i].authmode != WIFI_AUTH_OPEN);
+                            found++;
+                        }
+                    }
+                    /* Simple insertion sort by RSSI descending */
+                    for (int i = 1; i < found; i++) {
+                        wifi_scan_ap_t key = out[i];
+                        int j = i - 1;
+                        while (j >= 0 && out[j].rssi < key.rssi) {
+                            out[j + 1] = out[j];
+                            j--;
+                        }
+                        out[j + 1] = key;
+                    }
+                }
+                free(recs);
+            }
+        }
+    }
+
+    if (switched_apsta) {
+        esp_wifi_set_mode(WIFI_MODE_AP);
+    } else if (started_temp) {
+        esp_wifi_stop();
+    }
+    s_scanning = false;
+    return found;
 }
 
 bool wifi_web_is_active(void) {
