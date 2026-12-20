@@ -1,100 +1,41 @@
-#include "buttons.h"
+#include "button_state.h"
 #include "board_pins.h"
 #include "driver/gpio.h"
-#include <stdbool.h>
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
 
-#define DEBOUNCE_US       25000
-#define DOUBLE_CLICK_US   320000   /* 0.32 s */
-#define KEY3_LONG_US      1000000  /* 1.0 s */
-#define BOOT_LONG_US      1500000  /* 1.5 s */
+static QueueHandle_t s_events;
 
-typedef struct {
-    int gpio;
-    int64_t long_us;
-    button_event_t ev_short;
-    button_event_t ev_double;
-    button_event_t ev_long;
-    bool raw_prev;
-    bool stable_down;
-    bool long_fired;
-    bool pending_short;
-    int64_t raw_change_us;
-    int64_t press_start_us;
-    int64_t first_release_us;
-} btn_state_t;
-
-static btn_state_t s_btns[2] = {
-    {
-        .gpio = PIN_BTN_KEY3,
-        .long_us = KEY3_LONG_US,
-        .ev_short = BTN_EV_KEY3_SHORT,
-        .ev_double = BTN_EV_KEY3_DOUBLE,
-        .ev_long = BTN_EV_KEY3_LONG,
-    },
-    {
-        .gpio = PIN_BTN_BOOT,
-        .long_us = BOOT_LONG_US,
-        .ev_short = BTN_EV_BOOT_SHORT,
-        .ev_double = BTN_EV_NONE,
-        .ev_long = BTN_EV_BOOT_LONG,
-    },
-};
+/* Sampling must continue during frame rendering, QSPI transfers and flash writes. */
+static void button_task(void *arg) {
+    (void)arg;
+    const int pins[] = { [KEY3] = PIN_BTN_KEY3, [BOOT] = PIN_BTN_BOOT };
+    button_state_t keys[2] = {0};
+    while (true) {
+        int64_t now = esp_timer_get_time();
+        for (int key = KEY3; key <= BOOT; ++key) {
+            button_event_t ev = button_sample(&keys[key], key, !gpio_get_level(pins[key]), now);
+            if (ev != BTN_EV_NONE) xQueueSend(s_events, &ev, portMAX_DELAY);
+        }
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+}
 
 void buttons_init(void) {
     gpio_config_t cfg = {
         .pin_bit_mask = (1ULL << PIN_BTN_KEY3) | (1ULL << PIN_BTN_BOOT),
         .mode = GPIO_MODE_INPUT,
         .pull_up_en = GPIO_PULLUP_ENABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
     };
-    gpio_config(&cfg);
+    ESP_ERROR_CHECK(gpio_config(&cfg));
+    s_events = xQueueCreate(32, sizeof(button_event_t));
+    ESP_ERROR_CHECK(s_events && xTaskCreate(button_task, "buttons", 2048, NULL, 5, NULL) == pdPASS
+                    ? ESP_OK : ESP_ERR_NO_MEM);
 }
 
-static button_event_t poll_one(btn_state_t *b, int64_t now_us) {
-    bool raw_down = (gpio_get_level(b->gpio) == 0);
-    if (raw_down != b->raw_prev) {
-        b->raw_prev = raw_down;
-        b->raw_change_us = now_us;
-    }
-
-    if ((now_us - b->raw_change_us) >= DEBOUNCE_US && raw_down != b->stable_down) {
-        b->stable_down = raw_down;
-        if (b->stable_down) {
-            b->press_start_us = now_us;
-            b->long_fired = false;
-        } else if (!b->long_fired) {
-            if (b->ev_double != BTN_EV_NONE) {
-                if (b->pending_short && (now_us - b->first_release_us) <= DOUBLE_CLICK_US) {
-                    b->pending_short = false;
-                    return b->ev_double;
-                }
-                b->pending_short = true;
-                b->first_release_us = now_us;
-            } else {
-                return b->ev_short;
-            }
-        }
-    }
-
-    if (b->pending_short && !b->stable_down && (now_us - b->first_release_us) > DOUBLE_CLICK_US) {
-        b->pending_short = false;
-        return b->ev_short;
-    }
-
-    if (b->stable_down && !b->long_fired && (now_us - b->press_start_us) >= b->long_us) {
-        b->long_fired = true;
-        b->pending_short = false;
-        return b->ev_long;
-    }
-
-    return BTN_EV_NONE;
-}
-
-button_event_t buttons_poll(int64_t now_us) {
-    for (int i = 0; i < 2; i++) {
-        button_event_t ev = poll_one(&s_btns[i], now_us);
-        if (ev != BTN_EV_NONE) return ev;
-    }
-    return BTN_EV_NONE;
+button_event_t buttons_poll(void) {
+    button_event_t ev;
+    return xQueueReceive(s_events, &ev, 0) == pdTRUE ? ev : BTN_EV_NONE;
 }

@@ -109,17 +109,6 @@
       color: var(--muted);
       line-height: 1.55;
     }
-    pre.code {
-      margin: 10px 0 0;
-      padding: 10px 12px;
-      background: #0b0f18;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      font-size: 12px;
-      color: #cde7ff;
-      overflow-x: auto;
-      line-height: 1.5;
-    }
   </style>
 </head>
 <body>
@@ -127,7 +116,7 @@
     <div class="hero">
       <div class="badge">Waveshare ESP32-S3-Touch-AMOLED-2.16 · 40mm NPBS 棱镜</div>
       <h1>LumiCube</h1>
-      <p class="subtitle">开源全息桌面棱镜终端 · 12.9 MB 大容量存储（预装 2 段片源）· 5 大全息场景 · 双麦声场 &amp; 惯性物理核心 (HoloCore) · 浏览器内置素材转换器</p>
+      <p class="subtitle">桌面全息棱镜 · 四款展品 · 预装两段片源 · 支持浏览器转换与上传</p>
     </div>
 
     <section class="card flash-box">
@@ -148,14 +137,14 @@
     </section>
 
     <section class="card">
-      <h2>全息展品（日常零网页，双击 KEY3 实时预览切换）</h2>
+      <h2>短按 KEY3，循环切换展品</h2>
       <div class="scene-grid">
         <div class="scene-item">
-          <strong>1. 深海活水母 (V5 主打)</strong>
+          <strong>1. 深海活水母（默认）</strong>
           <p>半透明菲涅尔伞盖（中心透出真实桌面）+ 22 节物理触须，轻敲底座受惊向上逃逸并散出荧光孢子。</p>
         </div>
         <div class="scene-item">
-          <strong>2. 被封印的微火 (V5 主打)</strong>
+          <strong>2. 被封印的微火</strong>
           <p>无灯芯纯悬空热流体火焰；对着棱镜<strong>吹气</strong>即熄灭化作 S 形青烟与残烬，轻敲底座打火重燃。</p>
         </div>
         <div class="scene-item">
@@ -166,33 +155,25 @@
           <strong>4. 全息悬浮时钟</strong>
           <p>抗锯齿光滑矢量细体大数字 + 60 刻度光环；连网自动 NTP 校时写入板载 RTC。</p>
         </div>
-        <div class="scene-item">
-          <strong>5. HoloCore &amp; 动态光效</strong>
-          <p>双麦声场核心（支持 Webhook 信标）、极光星环、星尘漩涡、黑胶声波与霓虹留言板。</p>
-        </div>
       </div>
     </section>
 
     <section class="card">
-      <h2>两键极简交互（日常 0% 需开网页）</h2>
+      <h2>机身操作</h2>
       <ul>
-        <li><strong>核心法则：KEY3 选，BOOT 定；屏幕自带下一步提示</strong></li>
-        <li><strong>双击 KEY3</strong>：呼出<strong>全屏实时预览展品选单</strong>（KEY3 切展品实时看效果，BOOT 确认）</li>
-        <li><strong>长按 KEY3（1 秒）</strong>：呼出<strong>机内快捷设置</strong>（亮度 / 棱镜朝向 / 音效静音 / 敲击响应 / Wi-Fi 开关），两键闭环免开网页</li>
-        <li><strong>短按 KEY3</strong>：当前展品主交互（水母换荧光色并惊动 / 微火点燃或切 3 种焰色 / 片源切下一段）</li>
-        <li><strong>吹气 &amp; 轻敲底座</strong>：微火模式下对着棱镜吹气吹灭、轻敲重燃；水母模式下轻敲底座受惊逃逸</li>
-        <li><strong>PWR 键</strong>：短按显示 / 隐藏状态浮层；长按 2 秒 <strong>AXP2101 真软关机</strong></li>
+        <li><strong>短按 KEY3</strong> 切换展品，无需确认。<strong>短按 BOOT</strong> 惊动水母并换色、点火或换焰色、播放下一段、切换时钟配色。</li>
+        <li><strong>长按 KEY3 0.8 秒</strong> 进入快捷设置：KEY3 换行，BOOT 更改亮度、棱镜朝向、音效、敲击响应或 Wi-Fi。再长按 KEY3、短按 PWR 或等待 8 秒即可保存退出。</li>
+        <li><strong>长按 BOOT 1.5 秒</strong> 开关 Wi-Fi。<strong>短按 PWR</strong> 查看或隐藏状态，长按 2 秒软关机。</li>
+        <li><strong>轻敲底座</strong> 惊动水母、重新点火或播放下一段。</li>
       </ul>
     </section>
 
     <section class="card">
-      <h2>Wi-Fi 控制台、素材转换与 Webhook 信标</h2>
+      <h2>Wi-Fi 控制台与素材转换</h2>
       <ul>
         <li>长按 <strong>BOOT 1.5 秒</strong> 开启 Wi-Fi：首次自动启动热点 <strong>LumiCube-XXXX</strong>（<code>http://192.168.4.1</code>），配网后局域网访问 <code>http://lumicube.local</code>。</li>
         <li><strong>纯前端素材转换器</strong>：网页内直接拖入 <strong>PNG / JPG / GIF / MP4</strong>，可调居中裁剪、纯黑压暗与棱镜动效，一键编码为 <code>.prism</code> 并上传播放。</li>
-        <li><strong>Webhook 环境信标</strong>：局域网向 <code>POST /api/signal</code> 推送 CI / AI Agent 状态，自动亮屏并弹出悬浮光条（到期自动消失）：</li>
       </ul>
-      <pre class="code">curl -X POST http://lumicube.local/api/signal -H "Content-Type: application/json" -d '{"label":"AGENT READY","color":"amber","ttl_sec":20}'</pre>
     </section>
   </main>
 </body>

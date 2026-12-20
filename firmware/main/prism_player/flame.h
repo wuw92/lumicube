@@ -23,7 +23,6 @@ typedef struct {
     bool initialized;
     flame_mode_t mode;
     uint8_t chem_id;     /* 0=Amber Fire, 1=Spirit Cyan, 2=Amethyst Flame */
-    float blow_hold_s;   /* sustained blow duration */
     float wind_x;        /* smoothed horizontal wind force */
     float ember_glow;    /* 0..1 dying ember pinpoint after extinguish */
     float ignite_flash;  /* 0..1 bright ignition bloom */
@@ -39,7 +38,7 @@ typedef struct {
     float mic_blow;     /* 0.0..1.0 sustained wind/blow intensity */
     float mic_energy;   /* subtle flicker response to room sound */
     float mic_pan;      /* wind direction bias */
-    bool  tap_trigger;  /* tap/snap re-ignites when extinguished */
+    bool  tap_trigger;  /* desk tap re-ignites when extinguished */
     uint8_t chem_id;    /* 0..2 */
 } flame_input_t;
 

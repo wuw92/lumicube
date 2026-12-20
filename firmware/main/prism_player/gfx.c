@@ -579,16 +579,14 @@ static const char *mode_label(prism_mode_t m) {
 void gfx_render_hud(uint16_t *fb, const hud_info_t *info) {
     if (!fb || !info) return;
 
-    /* Top bar */
-    gfx_fill_round_rect_aa(fb, 36, 28, 408, 56, 16, gfx_rgb565(14, 18, 28), 210);
+    gfx_fill_round_rect_aa(fb, 36, 28, 408, 56, 16, 0, 210);
 
     char left[32] = "--:--";
     if (info->rtc.valid) {
         snprintf(left, sizeof(left), "%02d:%02d", info->rtc.hour, info->rtc.minute);
     }
-    gfx_draw_text_5x7(fb, 54, 48, left, 2, gfx_rgb565(235, 242, 252), 245);
-
-    gfx_draw_text_centered(fb, 240, 48, mode_label(info->prism_mode), 2, gfx_rgb565(110, 220, 255), 240);
+    gfx_draw_text_smooth(fb, 54, 48, left, 15, 1.3f, gfx_rgb565(235, 242, 252), 245);
+    gfx_draw_text_smooth_centered(fb, 240, 48, mode_label(info->prism_mode), 15, 1.3f, gfx_rgb565(110, 220, 255), 240);
 
     char bat_str[24] = "BAT --";
     uint16_t bat_col = gfx_rgb565(100, 235, 145);
@@ -601,41 +599,44 @@ void gfx_render_hud(uint16_t *fb, const hud_info_t *info) {
             bat_col = gfx_rgb565(255, 210, 80);
         }
     }
-    int bw = gfx_text_width_5x7(bat_str, 2);
-    gfx_draw_text_5x7(fb, 426 - bw, 48, bat_str, 2, bat_col, 245);
+    float bw = gfx_text_width_smooth(bat_str, 15);
+    gfx_draw_text_smooth(fb, 426 - bw, 48, bat_str, 15, 1.3f, bat_col, 245);
 
-    /* Bottom info card */
-    gfx_fill_round_rect_aa(fb, 36, 364, 408, 86, 16, gfx_rgb565(14, 18, 28), 215);
-
-    char clip_line[64];
-    if (info->clip_name && info->clip_name[0] && info->clip_count > 0) {
+    bool clip = info->clip_name && info->clip_name[0] && info->clip_count > 0;
+    gfx_fill_round_rect_aa(fb, 36, clip ? 364 : 390, 408, clip ? 86 : 60, 16, 0, 215);
+    if (clip) {
+        char clip_line[64];
         snprintf(clip_line, sizeof(clip_line), "[%d/%d] %.26s",
                  info->clip_index + 1, info->clip_count, info->clip_name);
-    } else {
-        snprintf(clip_line, sizeof(clip_line), "Standby (0 clips)");
+        gfx_draw_text_centered(fb, 240, 378, clip_line, 2, gfx_rgb565(240, 245, 255), 245);
     }
-    gfx_draw_text_centered(fb, 240, 378, clip_line, 2, gfx_rgb565(240, 245, 255), 245);
 
     char sub1[64];
     if (info->wifi_on && info->wifi_ip && info->wifi_ip[0]) {
         if (info->wifi_ap_mode) {
-            snprintf(sub1, sizeof(sub1), "AP %.18s | %.16s",
+            snprintf(sub1, sizeof(sub1), "AP %.14s * %.15s",
                      info->wifi_ssid ? info->wifi_ssid : "LumiCube", info->wifi_ip);
         } else {
             snprintf(sub1, sizeof(sub1), "WIFI %.24s", info->wifi_ip);
         }
+    } else if (info->wifi_on) {
+        snprintf(sub1, sizeof(sub1), "WI-FI JOINING");
     } else {
         snprintf(sub1, sizeof(sub1), "WIFI OFF  BRI %u%%", (unsigned)(info->brightness * 100 / 255));
     }
-    gfx_draw_text_centered(fb, 240, 404, sub1, 2, gfx_rgb565(135, 215, 255), 230);
-
-    char sub2[48];
-    if (info->sleep_enabled) {
-        snprintf(sub2, sizeof(sub2), "SLEEP %02u:00-%02u:00", info->sleep_start, info->sleep_end);
+    int y = info->sleep_enabled ? 403 : 412;
+    if (info->wifi_ap_mode) {
+        /* The vector font folds case; hotspot names are case sensitive. */
+        gfx_draw_text_centered(fb, 240, y, sub1, 2, gfx_rgb565(135, 215, 255), 230);
     } else {
-        snprintf(sub2, sizeof(sub2), "SLEEP OFF");
+        gfx_draw_text_smooth_centered(fb, 240, y, sub1, 13, 1.2f, gfx_rgb565(135, 215, 255), 230);
     }
-    gfx_draw_text_centered(fb, 240, 428, sub2, 1, gfx_rgb565(155, 170, 195), 220);
+
+    if (info->sleep_enabled) {
+        char sub2[48];
+        snprintf(sub2, sizeof(sub2), "SLEEP %02u:00-%02u:00", info->sleep_start, info->sleep_end);
+        gfx_draw_text_smooth_centered(fb, 240, 427, sub2, 11, 1, gfx_rgb565(155, 170, 195), 220);
+    }
 }
 
 void gfx_render_toast(uint16_t *fb, const char *line1, const char *line2) {
@@ -701,16 +702,6 @@ static holo_theme_t get_theme(uint8_t theme_id) {
         case 0:  /* Cyan (default) */
         default:
             return (holo_theme_t){ gfx_rgb565(85, 230, 255), gfx_rgb565(170, 125, 255), gfx_rgb565(25, 115, 225) };
-    }
-}
-
-static void gfx_radial_glow(uint16_t *fb, float cx, float cy, float max_r, uint16_t color, uint8_t peak_alpha) {
-    /* 4-step concentric soft falloff avoids visible hard disc edges in an NPBS prism */
-    static const float radii[4]  = { 1.00f, 0.72f, 0.46f, 0.24f };
-    static const float weights[4] = { 0.18f, 0.26f, 0.34f, 0.42f };
-    for (int i = 0; i < 4; i++) {
-        uint8_t a = (uint8_t)((float)peak_alpha * weights[i]);
-        if (a > 0) gfx_fill_circle_aa(fb, cx, cy, max_r * radii[i], color, a);
     }
 }
 
@@ -785,176 +776,5 @@ void gfx_render_clock(uint16_t *fb, float t_sec, const rtc_time_t *rtc,
                         ? gfx_rgb565(255, 95, 95)
                         : gfx_rgb565(135, 235, 165);
         gfx_draw_text_smooth_centered(fb, 240.0f, cy + 92.0f, bstr, 14.0f, 1.4f, bcol, 210);
-    }
-}
-
-void gfx_render_memo(uint16_t *fb, float t_sec, const char *title,
-                     const char *sub, uint8_t theme_id) {
-    gfx_clear(fb);
-    holo_theme_t th = get_theme(theme_id);
-
-    const char *t = (title && title[0]) ? title : "FOCUS";
-    const char *s = (sub && sub[0]) ? sub : "";
-
-    float dy = sinf(t_sec * 1.45f) * 14.0f;
-    float pulse = 0.5f + 0.5f * sinf(t_sec * 2.2f);
-    float cy = 240.0f + dy;
-
-    /* Soft holographic center glow */
-    gfx_radial_glow(fb, 240.0f, cy, 145.0f + pulse * 18.0f, th.glow, 42);
-
-    /* Floating neon corner brackets */
-    float bx0 = 56.0f, bx1 = 424.0f;
-    float by0 = cy - 92.0f, by1 = cy + 92.0f;
-    float arm = 26.0f;
-    uint8_t ba = (uint8_t)(165 + pulse * 75);
-    gfx_draw_line_aa(fb, bx0, by0, bx0 + arm, by0, 2.0f, th.secondary, ba);
-    gfx_draw_line_aa(fb, bx0, by0, bx0, by0 + arm, 2.0f, th.secondary, ba);
-    gfx_draw_line_aa(fb, bx1, by0, bx1 - arm, by0, 2.0f, th.secondary, ba);
-    gfx_draw_line_aa(fb, bx1, by0, bx1, by0 + arm, 2.0f, th.secondary, ba);
-    gfx_draw_line_aa(fb, bx0, by1, bx0 + arm, by1, 2.0f, th.secondary, ba);
-    gfx_draw_line_aa(fb, bx0, by1, bx0, by1 - arm, 2.0f, th.secondary, ba);
-    gfx_draw_line_aa(fb, bx1, by1, bx1 - arm, by1, 2.0f, th.secondary, ba);
-    gfx_draw_line_aa(fb, bx1, by1, bx1, by1 - arm, 2.0f, th.secondary, ba);
-
-    /* Auto-scale title to fit cleanly inside 360px */
-    size_t tlen = strlen(t);
-    int scale = 6;
-    if (tlen > 14) scale = 3;
-    else if (tlen > 10) scale = 4;
-    else if (tlen > 7) scale = 5;
-
-    int ty = (int)cy - (s[0] ? (7 * scale / 2 + 14) : (7 * scale / 2));
-    gfx_draw_text_centered(fb, 240, ty + 3, t, scale, th.glow, 95);
-    gfx_draw_text_centered(fb, 240, ty, t, scale, th.primary, 250);
-
-    if (s[0]) {
-        int sscale = (strlen(s) > 22) ? 2 : 3;
-        gfx_draw_text_centered(fb, 240, (int)cy + 34, s, sscale, gfx_rgb565(225, 236, 250), 225);
-    }
-
-    /* Gentle drifting starlight particles */
-    for (int i = 0; i < 6; i++) {
-        float ang = t_sec * 0.7f + (float)i * 1.0471975f;
-        float px = 240.0f + cosf(ang) * 165.0f;
-        float py = cy + sinf(ang * 1.3f) * 115.0f;
-        float r = 2.8f + 1.8f * sinf(t_sec * 2.5f + (float)i);
-        gfx_fill_circle_aa(fb, px, py, r + 3.0f, th.primary, 50);
-        gfx_fill_circle_aa(fb, px, py, r, gfx_rgb565(245, 250, 255), 225);
-    }
-}
-
-void gfx_render_ambient(uint16_t *fb, float t_sec, uint8_t style, uint8_t theme_id) {
-    gfx_clear(fb);
-    holo_theme_t th = get_theme(theme_id);
-    const float cx = 240.0f, cy = 240.0f;
-
-    if (style == 1) {
-        /* Style 1: 3D Warp Starfield */
-        gfx_radial_glow(fb, cx, cy, 105.0f + 16.0f * sinf(t_sec * 1.6f), th.glow, 52);
-        gfx_radial_glow(fb, cx, cy, 32.0f, th.primary, 65);
-
-        const int N = 48;
-        for (int i = 0; i < N; i++) {
-            float seed = (float)i * 1.6180339f;
-            float ang = fmodf(seed * 6.2831853f + t_sec * 0.08f, 6.2831853f);
-            float z = 1.0f - fmodf(t_sec * 0.42f + (float)i / (float)N, 1.0f);
-            if (z < 0.06f) z = 0.06f;
-            float r1 = 18.0f / z;
-            float r0 = 18.0f / (z + 0.085f);
-            if (r0 > 245.0f) continue;
-
-            float c = cosf(ang), s = sinf(ang);
-            float x0 = cx + c * r0, y0 = cy + s * r0;
-            float x1 = cx + c * r1, y1 = cy + s * r1;
-            uint8_t a = (uint8_t)(235.0f * (1.0f - z * 0.82f));
-            uint16_t col = (i % 3 == 0) ? gfx_rgb565(245, 250, 255)
-                         : (i % 3 == 1) ? th.primary : th.secondary;
-            gfx_draw_line_aa(fb, x0, y0, x1, y1, 0.9f + (1.0f - z) * 1.6f, col, a);
-            gfx_fill_circle_aa(fb, x1, y1, 1.5f + (1.0f - z) * 2.2f, gfx_rgb565(250, 253, 255), a);
-        }
-        return;
-    }
-
-    if (style == 2) {
-        /* Style 2: Hologram Vinyl + Harmonic EQ */
-        float spin = t_sec * 1.35f;
-        float beat = 0.5f + 0.5f * sinf(t_sec * 3.8f);
-
-        gfx_radial_glow(fb, cx, cy, 188.0f, th.glow, 36);
-        /* Concentric glowing vinyl grooves */
-        const float rings[4] = { 150.0f, 122.0f, 94.0f, 68.0f };
-        for (int r = 0; r < 4; r++) {
-            float rad = rings[r];
-            int segs = 40;
-            for (int i = 0; i < segs; i++) {
-                float a0 = spin * (r % 2 ? -0.6f : 1.0f) + (float)i * 6.2831853f / (float)segs;
-                float a1 = a0 + 6.2831853f / (float)segs * 0.72f;
-                /* Subtle specular highlight arc on rotating vinyl */
-                float spec = 0.5f + 0.5f * cosf(a0 * 2.0f - t_sec * 1.8f);
-                uint8_t al = (uint8_t)(48 + spec * 110);
-                uint16_t c = (r == 0) ? th.primary : th.secondary;
-                gfx_draw_line_aa(fb, cx + cosf(a0) * rad, cy + sinf(a0) * rad,
-                                 cx + cosf(a1) * rad, cy + sinf(a1) * rad, 1.2f, c, al);
-            }
-        }
-
-        /* 36 radial harmonic equalizer bars around perimeter */
-        for (int i = 0; i < 36; i++) {
-            float ang = (float)i * 6.2831853f / 36.0f + t_sec * 0.25f;
-            float wave = 0.5f + 0.5f * sinf(t_sec * 4.2f + (float)i * 0.55f)
-                               * cosf(t_sec * 2.1f - (float)i * 0.35f);
-            float len = 10.0f + wave * 34.0f;
-            float r0 = 162.0f;
-            float r1 = r0 + len;
-            uint16_t col = (i & 1) ? th.primary : th.secondary;
-            gfx_draw_line_aa(fb, cx + cosf(ang) * r0, cy + sinf(ang) * r0,
-                             cx + cosf(ang) * r1, cy + sinf(ang) * r1, 2.2f, col, 220);
-        }
-
-        /* Pulsing holographic center spindle */
-        gfx_fill_circle_aa(fb, cx, cy, 42.0f + beat * 5.0f, th.primary, 65);
-        gfx_fill_circle_aa(fb, cx, cy, 26.0f, th.secondary, 185);
-        gfx_fill_circle_aa(fb, cx, cy, 9.0f, gfx_rgb565(0, 0, 0), 255);
-        gfx_fill_circle_aa(fb, cx, cy, 4.0f, gfx_rgb565(245, 250, 255), 235);
-        return;
-    }
-
-    /* Style 0 (default): Aurora Orbital Ribbons */
-    gfx_radial_glow(fb, cx, cy, 150.0f + 16.0f * sinf(t_sec * 1.4f), th.glow, 44);
-
-    const int segs = 44;
-    for (int rib = 0; rib < 3; rib++) {
-        float phase = t_sec * (0.65f + (float)rib * 0.22f) + (float)rib * 2.094395f;
-        uint16_t col = (rib == 0) ? th.primary : (rib == 1) ? th.secondary : gfx_rgb565(235, 245, 255);
-        float px = 0.0f, py = 0.0f;
-        for (int i = 0; i <= segs; i++) {
-            float u = (float)i / (float)segs * 6.2831853f;
-            float rx = 148.0f + 24.0f * sinf(u * 2.0f + phase);
-            float ry = 104.0f + 36.0f * cosf(u * 3.0f - phase * 0.8f);
-            float x = cx + cosf(u + phase * 0.4f) * rx * cosf(phase * 0.25f)
-                         - sinf(u) * ry * sinf(phase * 0.25f);
-            float y = cy + sinf(u + phase * 0.3f) * ry * cosf(phase * 0.25f)
-                         + cosf(u * 2.0f) * 32.0f * sinf(phase * 0.5f);
-            if (i > 0) {
-                float glow_w = (rib == 2) ? 1.5f : 2.6f;
-                gfx_draw_line_aa(fb, px, py, x, y, glow_w + 2.5f, th.glow, 55);
-                gfx_draw_line_aa(fb, px, py, x, y, glow_w, col, 215);
-            }
-            px = x;
-            py = y;
-        }
-    }
-
-    /* Floating bokeh fireflies */
-    for (int i = 0; i < 8; i++) {
-        float ang = t_sec * (0.55f + 0.1f * (float)(i % 3)) + (float)i * 0.785398f;
-        float rad = 115.0f + 55.0f * sinf(t_sec * 0.9f + (float)i * 1.3f);
-        float ox = cx + cosf(ang) * rad;
-        float oy = cy + sinf(ang * 1.25f) * rad * 0.78f;
-        float r = 2.6f + 2.2f * sinf(t_sec * 2.8f + (float)i);
-        uint16_t pc = (i & 1) ? th.primary : th.secondary;
-        gfx_fill_circle_aa(fb, ox, oy, r + 4.0f, pc, 55);
-        gfx_fill_circle_aa(fb, ox, oy, r, gfx_rgb565(250, 253, 255), 235);
     }
 }

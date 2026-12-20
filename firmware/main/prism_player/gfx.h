@@ -57,13 +57,6 @@ void gfx_render_standby(uint16_t *fb, float t_sec, bool wifi_on, bool wifi_ap,
 void gfx_render_clock(uint16_t *fb, float t_sec, const rtc_time_t *rtc,
                       const battery_status_t *bat, uint8_t theme_id);
 
-/* V2: Holographic neon message board / desk status sign (pure black background) */
-void gfx_render_memo(uint16_t *fb, float t_sec, const char *title,
-                     const char *sub, uint8_t theme_id);
-
-/* V3: Real-time procedural holographic ambient (0=Aurora, 1=Starfield, 2=Vinyl) */
-void gfx_render_ambient(uint16_t *fb, float t_sec, uint8_t style, uint8_t theme_id);
-
 /* Semi-transparent HUD overlay (PWR short press / Direct tap) */
 void gfx_render_hud(uint16_t *fb, const hud_info_t *info);
 

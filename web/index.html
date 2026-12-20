@@ -89,7 +89,7 @@ canvas#prevCanvas{width:280px;height:280px;max-width:100%;background:#000;border
     <div class="brand">
       <div class="logo">L</div>
       <div>
-        <h1>LumiCube V1</h1>
+        <h1>LumiCube</h1>
         <div class="sub">40mm 分光棱镜全息放映机 · Wi-Fi 控制台</div>
       </div>
     </div>
@@ -110,62 +110,23 @@ canvas#prevCanvas{width:280px;height:280px;max-width:100%;background:#000;border
   <!-- TAB 1: CLIPS -->
   <section id="tab-clips" class="panel active">
     <div class="card">
-      <h2>全息显示场景 <span class="badge">V2 / V3</span></h2>
+      <h2>全息展品</h2>
       <div class="grid2">
         <div class="field">
-          <label>当前模式</label>
-          <select id="cfgScene" onchange="toggleSceneBoxes()">
-            <option value="5">深海活水母 (Living Jellyfish · V5)</option>
-            <option value="6">被封印的微火 (吹气熄灭 · V5)</option>
+          <label for="cfgScene">当前展品</label>
+          <select id="cfgScene" onchange="updateThemes()">
+            <option value="5">深海活水母</option>
+            <option value="6">被封印的微火</option>
             <option value="0">片源放映 (.prism)</option>
             <option value="1">全息悬浮时钟 (矢量细体)</option>
-            <option value="4">HoloCore 悬浮声光核心 (V4)</option>
-            <option value="3">全息实时动态光效</option>
-            <option value="2">全息霓虹留言板</option>
           </select>
         </div>
         <div class="field">
-          <label>全息主题配色（时钟/留言板/光效）</label>
-          <select id="cfgTheme">
-            <option value="0">青蓝全息 (Cyan)</option>
-            <option value="1">琥珀金 (Amber)</option>
-            <option value="2">赛博紫 (Violet)</option>
-            <option value="3">极简白 (White)</option>
-          </select>
+          <label for="cfgTheme">配色</label>
+          <select id="cfgTheme"></select>
         </div>
       </div>
-      <div id="ambientBox" style="display:none">
-        <div class="field">
-          <label>动态光效样式（短按 KEY3 / 轻敲可切换）</label>
-          <select id="cfgAmbStyle">
-            <option value="0">全息极光星环 (Aurora Orbital)</option>
-            <option value="1">3D 星尘漩涡 (Warp Starfield)</option>
-            <option value="2">悬浮黑胶声波 (Hologram Vinyl)</option>
-          </select>
-        </div>
-      </div>
-      <div id="memoBox" style="display:none">
-        <div class="grid2">
-          <div class="field"><label>主标题 (ASCII 英文/数字)</label><input type="text" id="cfgMemoT" maxlength="39" placeholder="FOCUS"></div>
-          <div class="field"><label>副标题</label><input type="text" id="cfgMemoS" maxlength="47" placeholder="LUMICUBE"></div>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
-          <button class="btn-sm" onclick="setMemoPreset('FOCUS','DEEP WORK')">FOCUS</button>
-          <button class="btn-sm" onclick="setMemoPreset('MEETING','ON CALL')">MEETING</button>
-          <button class="btn-sm" onclick="setMemoPreset('BUSY','DO NOT DISTURB')">BUSY</button>
-          <button class="btn-sm" onclick="setMemoPreset('CHILL','RELAX MODE')">CHILL</button>
-        </div>
-      </div>
-      <div id="holoBox" style="display:none;margin-bottom:10px">
-        <div class="sub" style="margin-bottom:6px">声光引力核心：实时响应双麦克风声场方向 + 桌面轻敲/晃动惯性；支持 Webhook <code>POST /api/signal</code> 推送环境信号：</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn-sm" onclick="sendSignal('CI PASSED','green',15)">测试: CI 通过</button>
-          <button class="btn-sm" onclick="sendSignal('AGENT READY','amber',15)">测试: Agent 完成</button>
-          <button class="btn-sm" onclick="sendSignal('BUILD FAIL','red',15)">测试: 构建失败</button>
-          <button class="btn-sm" onclick="sendSignal('','cyan',0)">清除信标</button>
-        </div>
-      </div>
-      <button class="btn-pri" onclick="saveScene()" style="width:100%">应用显示场景</button>
+      <button class="btn-pri" onclick="saveScene()" style="width:100%">切换展品</button>
     </div>
 
     <div class="card">
@@ -277,7 +238,7 @@ canvas#prevCanvas{width:280px;height:280px;max-width:100%;background:#000;border
         <input type="number" id="cfgCarSec" min="10" max="3600" value="60">
       </div>
       <div class="row">
-        <div><strong>轻敲换片 (QMI8658 IMU)</strong><div class="sub">轻敲桌面或棱镜顶部切换下一段</div></div>
+        <div><strong>轻敲响应</strong><div class="sub">轻敲底座惊动水母、重新点火或切换片源</div></div>
         <label class="switch"><input type="checkbox" id="cfgTapEn"><span class="slider"></span></label>
       </div>
       <div class="field" style="margin-top:10px">
@@ -380,12 +341,8 @@ async function refreshAll(){
       $('cfgSlpE').value=s.sleep_end_hour;
       $('cfgTz').value=s.tz_offset_h;
       if(s.scene!==undefined) $('cfgScene').value=String(s.scene);
-      if(s.theme_id!==undefined) $('cfgTheme').value=String(s.theme_id);
-      if(s.ambient_style!==undefined) $('cfgAmbStyle').value=String(s.ambient_style);
+      updateThemes(s.theme_id);
       if(s.sfx_enabled!==undefined) $('cfgSfxEn').checked=!!s.sfx_enabled;
-      if(s.memo_title!==undefined && !$('cfgMemoT').matches(':focus')) $('cfgMemoT').value=s.memo_title;
-      if(s.memo_sub!==undefined && !$('cfgMemoS').matches(':focus')) $('cfgMemoS').value=s.memo_sub;
-      toggleSceneBoxes();
       if(s.wifi_ssid && !$('wifiSsid').value) $('wifiSsid').value=s.wifi_ssid;
     }
     renderClips(cl.clips||[]);
@@ -748,29 +705,21 @@ async function generatePrism(doUpload){
 }
 
 /* ===== Settings & System ===== */
-function toggleSceneBoxes(){
-  const v=$('cfgScene').value;
-  $('memoBox').style.display=(v==='2')?'block':'none';
-  $('ambientBox').style.display=(v==='3')?'block':'none';
-  $('holoBox').style.display=(v==='4')?'block':'none';
+function updateThemes(current=Number($('cfgTheme').value)){
+  const colors={
+    5:['深海青紫','金色海月','樱粉'],
+    6:['琥珀真火','幽蓝灵火','紫晶妖火'],
+    1:['青蓝全息','琥珀金','赛博紫','极简白']
+  }[$('cfgScene').value];
+  const select=$('cfgTheme');
+  select.disabled=!colors;
+  select.replaceChildren(...(colors||['使用片源原色']).map((name,i)=>new Option(name,i)));
+  select.selectedIndex=colors ? current % colors.length : 0;
 }
-async function sendSignal(label,color,ttl){
-  try{
-    await api('/api/signal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({label,color,ttl_sec:ttl,sfx:ttl>0})});
-    toast(ttl>0?('已推送信标: '+label):'已清除信标');
-  }catch(e){toast('推送失败: '+e.message);}
-}
-function setMemoPreset(t,s){
-  $('cfgMemoT').value=t;$('cfgMemoS').value=s;
-}
+
 async function saveScene(){
-  const body={
-    scene:Number($('cfgScene').value),
-    theme_id:Number($('cfgTheme').value),
-    ambient_style:Number($('cfgAmbStyle').value),
-    memo_title:$('cfgMemoT').value.trim()||'FOCUS',
-    memo_sub:$('cfgMemoS').value.trim()
-  };
+  const body={scene:Number($('cfgScene').value)};
+  if(!$('cfgTheme').disabled) body.theme_id=Number($('cfgTheme').value);
   try{
     await api('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     toast('显示场景已切换');refreshAll();
@@ -789,12 +738,7 @@ async function saveSettings(){
     sleep_start_hour:Number($('cfgSlpS').value),
     sleep_end_hour:Number($('cfgSlpE').value),
     tz_offset_h:Number($('cfgTz').value),
-    sfx_enabled:$('cfgSfxEn').checked,
-    scene:Number($('cfgScene').value),
-    theme_id:Number($('cfgTheme').value),
-    ambient_style:Number($('cfgAmbStyle').value),
-    memo_title:$('cfgMemoT').value.trim()||'FOCUS',
-    memo_sub:$('cfgMemoS').value.trim()
+    sfx_enabled:$('cfgSfxEn').checked
   };
   try{
     await api('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});

@@ -134,7 +134,7 @@ static void sim_ui(const char *out_dir) {
     cfg.brightness = 224;
     cfg.sfx_enabled = true;
     cfg.tap_enabled = true;
-    cfg.scene = LUMI_SCENE_JELLYFISH;
+    cfg.scene = LUMI_SCENE_CLOCK;
 
     /* Warm up jellyfish & flame */
     jellyfish_input_t jin = { .rtc = &rtc };
@@ -144,26 +144,26 @@ static void sim_ui(const char *out_dir) {
         flame_step_and_render(&fst, s_fb, 0.04f, i * 0.04f, &fin);
     }
 
-    /* 1. Picker over live Jellyfish */
+    /* 1. Wrap from the clock to Jellyfish */
     jellyfish_step_and_render(&jst, s_fb, 0.04f, 1.5f, &jin);
-    ondevice_ui_t ui; ondevice_ui_init(&ui);
-    ondevice_ui_open_picker(&ui, LUMI_SCENE_JELLYFISH, 0);
-    ondevice_ui_render(s_fb, &ui, &cfg, false);
-    snprintf(path, sizeof(path), "%s/ui_1_picker_jelly.raw", out_dir);
+    ondevice_ui_t ui = {0};
+    ondevice_ui_handle(&ui, &cfg, BTN_EV_KEY3_SHORT, 0);
+    ondevice_ui_render(s_fb, &ui, &cfg, "OFF", 50000);
+    snprintf(path, sizeof(path), "%s/ui_1_jelly.raw", out_dir);
     dump_raw(path);
 
-    /* 2. Picker over live Sealed Flame */
+    /* 2. Advance again while the title is visible */
     flame_step_and_render(&fst, s_fb, 0.04f, 1.5f, &fin);
-    ondevice_ui_open_picker(&ui, LUMI_SCENE_FLAME, 0);
-    ondevice_ui_render(s_fb, &ui, &cfg, false);
-    snprintf(path, sizeof(path), "%s/ui_2_picker_flame.raw", out_dir);
+    ondevice_ui_handle(&ui, &cfg, BTN_EV_KEY3_SHORT, 120000);
+    ondevice_ui_render(s_fb, &ui, &cfg, "OFF", 170000);
+    snprintf(path, sizeof(path), "%s/ui_2_flame.raw", out_dir);
     dump_raw(path);
 
     /* 3. Zero-Web Quick Settings overlay */
     jellyfish_step_and_render(&jst, s_fb, 0.04f, 1.6f, &jin);
-    ondevice_ui_open_settings(&ui, 0);
-    ui.setting_row = 1; /* Highlight OPTICS */
-    ondevice_ui_render(s_fb, &ui, &cfg, false);
+    ondevice_ui_handle(&ui, &cfg, BTN_EV_KEY3_LONG, 1000000);
+    ondevice_ui_handle(&ui, &cfg, BTN_EV_KEY3_SHORT, 1200000);
+    ondevice_ui_render(s_fb, &ui, &cfg, "OFF", 1300000);
     snprintf(path, sizeof(path), "%s/ui_3_settings.raw", out_dir);
     dump_raw(path);
 

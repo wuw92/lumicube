@@ -57,7 +57,6 @@
 /* Physical Buttons */
 #define PIN_BTN_BOOT         0
 #define PIN_BTN_KEY3         18
-#define PIN_PWR_SENSE        16
 
 /*
  * CO5300 MADCTL (DCS 0x36) values for 40x40x40mm NPBS beam-splitter prism:

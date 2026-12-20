@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Compile firmware/main/prism_player/gfx.c natively (via gcc or WSL Ubuntu gcc)
-and render a 3x3 visual debug contact sheet of all LumiCube scenes & overlays.
+and render a contact sheet of the clock, standby and overlays.
 """
 import os
 import pathlib
@@ -40,8 +40,8 @@ def main() -> None:
         subprocess.run(cmd, check=True)
         subprocess.run([str(bin_path), str(OUT_DIR)], check=True)
     else:
-        bin_wsl = "/tmp/lumicube_sim_render"
         out_wsl = to_wsl_path(OUT_DIR)
+        bin_wsl = f"{out_wsl}/sim_render"
         sh_cmd = (
             f"gcc -O2 -Wall -Wextra -Werror "
             f"-I'{to_wsl_path(inc_stubs)}' -I'{to_wsl_path(inc_hal)}' -I'{to_wsl_path(inc_gfx)}' "

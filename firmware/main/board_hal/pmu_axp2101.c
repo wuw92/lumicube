@@ -62,9 +62,9 @@ bool pmu_axp2101_init(i2c_master_bus_handle_t bus) {
         wr(REG_TERM_CURR, (uint8_t)((v & 0xF0) | 4));
     }
 
-    /* PWR key: ONLEVEL=128ms (00), IRQLEVEL=2.0s (10 -> 0x08); enable short/long/key-down IRQs */
+    /* IRQLEVEL[5:4] = 2 s, ONLEVEL[1:0] = 128 ms. Preserve hardware OFFLEVEL. */
     if (rd(REG_PWRKEY_CFG, &v)) {
-        wr(REG_PWRKEY_CFG, (uint8_t)((v & ~0x0F) | 0x08));
+        wr(REG_PWRKEY_CFG, (uint8_t)((v & ~0x33) | 0x20));
     }
     if (rd(REG_IRQ_EN1, &v)) {
         wr(REG_IRQ_EN1, (uint8_t)(v | 0x0E));

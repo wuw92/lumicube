@@ -27,6 +27,7 @@ static const char *TAG = "wifi_web";
 
 #define BIT_STA_GOT_IP   BIT0
 #define BIT_STA_FAIL     BIT1
+#define BIT_RECONNECT    BIT2
 #define MAX_STA_RETRIES  4
 
 static lumi_settings_t *s_cfg = NULL;
@@ -44,6 +45,9 @@ static esp_netif_t *s_netif_ap = NULL;
 static httpd_handle_t s_httpd = NULL;
 static EventGroupHandle_t s_wifi_eg = NULL;
 static int s_sta_retries = 0;
+static bool s_joining;
+static TickType_t s_join_start;
+static TickType_t s_reconnect_start;
 
 static volatile bool s_dns_run = false;
 static TaskHandle_t s_dns_task = NULL;
@@ -436,15 +440,6 @@ static esp_err_t h_api_settings_post(httpd_req_t *req) {
     return send_ok(req);
 }
 
-static void wifi_reconnect_task(void *arg) {
-    (void)arg;
-    vTaskDelay(pdMS_TO_TICKS(600));
-    wifi_web_stop();
-    vTaskDelay(pdMS_TO_TICKS(200));
-    wifi_web_start();
-    vTaskDelete(NULL);
-}
-
 static esp_err_t h_api_wifi_post(httpd_req_t *req) {
     cJSON *j = read_json_body(req);
     if (!j || !s_cfg) {
@@ -470,48 +465,9 @@ static esp_err_t h_api_wifi_post(httpd_req_t *req) {
     cJSON_Delete(j);
 
     send_ok(req);
-    xTaskCreate(wifi_reconnect_task, "wifi_reconn", 4096, NULL, 5, NULL);
+    s_reconnect_start = xTaskGetTickCount();
+    xEventGroupSetBits(s_wifi_eg, BIT_RECONNECT);
     return ESP_OK;
-}
-
-static uint16_t parse_signal_color(const char *s) {
-    if (!s || !s[0]) return (uint16_t)(((75 & 0xF8u) << 8) | ((235 & 0xFCu) << 3) | (255 >> 3));
-    if (s[0] == '#' && strlen(s) == 7) {
-        unsigned r = 0, g = 0, b = 0;
-        if (sscanf(s + 1, "%02x%02x%02x", &r, &g, &b) == 3) {
-            return (uint16_t)(((r & 0xF8u) << 8) | ((g & 0xFCu) << 3) | (b >> 3));
-        }
-    }
-    if (strcasecmp(s, "amber") == 0 || strcasecmp(s, "yellow") == 0)
-        return (uint16_t)(((255 & 0xF8u) << 8) | ((195 & 0xFCu) << 3) | (70 >> 3));
-    if (strcasecmp(s, "red") == 0 || strcasecmp(s, "error") == 0)
-        return (uint16_t)(((255 & 0xF8u) << 8) | ((82 & 0xFCu) << 3) | (82 >> 3));
-    if (strcasecmp(s, "green") == 0 || strcasecmp(s, "ok") == 0)
-        return (uint16_t)(((70 & 0xF8u) << 8) | ((240 & 0xFCu) << 3) | (145 >> 3));
-    if (strcasecmp(s, "violet") == 0 || strcasecmp(s, "purple") == 0)
-        return (uint16_t)(((205 & 0xF8u) << 8) | ((125 & 0xFCu) << 3) | (255 >> 3));
-    if (strcasecmp(s, "white") == 0)
-        return (uint16_t)(((245 & 0xF8u) << 8) | ((250 & 0xFCu) << 3) | (255 >> 3));
-    return (uint16_t)(((75 & 0xF8u) << 8) | ((235 & 0xFCu) << 3) | (255 >> 3));
-}
-
-static esp_err_t h_api_signal(httpd_req_t *req) {
-    cJSON *j = read_json_body(req);
-    if (!j) return send_err(req, 400, "invalid json");
-    cJSON *lbl = cJSON_GetObjectItem(j, "label");
-    cJSON *col = cJSON_GetObjectItem(j, "color");
-    cJSON *ttl = cJSON_GetObjectItem(j, "ttl_sec");
-    cJSON *sfx = cJSON_GetObjectItem(j, "sfx");
-
-    const char *label = (lbl && cJSON_IsString(lbl)) ? lbl->valuestring : "SIGNAL";
-    uint16_t c565 = parse_signal_color((col && cJSON_IsString(col)) ? col->valuestring : "amber");
-    int ttl_sec = (ttl && cJSON_IsNumber(ttl)) ? ttl->valueint : 20;
-    if (ttl_sec < 0) ttl_sec = 0; else if (ttl_sec > 3600) ttl_sec = 3600;
-    bool play_sfx = (sfx && cJSON_IsBool(sfx)) ? cJSON_IsTrue(sfx) : true;
-
-    if (s_hooks.on_signal) s_hooks.on_signal(label, c565, ttl_sec, play_sfx);
-    cJSON_Delete(j);
-    return send_ok(req);
 }
 
 static esp_err_t h_api_reboot(httpd_req_t *req) {
@@ -550,7 +506,6 @@ static void start_http_server(void) {
         { "/api/clips/toggle",   HTTP_POST, h_api_clips_toggle,  NULL },
         { "/api/settings",       HTTP_GET,  h_api_status,        NULL },
         { "/api/settings",       HTTP_POST, h_api_settings_post, NULL },
-        { "/api/signal",         HTTP_POST, h_api_signal,        NULL },
         { "/api/wifi",           HTTP_POST, h_api_wifi_post,     NULL },
         { "/api/system/reboot",  HTTP_POST, h_api_reboot,        NULL },
         { "/api/system/poweroff",HTTP_POST, h_api_poweroff,      NULL },
@@ -639,8 +594,8 @@ static void start_ap_mode(void) {
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
 
+    s_dns_run = true;
     if (!s_dns_task) {
-        s_dns_run = true;
         xTaskCreate(dns_task_fn, "captive_dns", 3072, NULL, 3, &s_dns_task);
     }
     ESP_LOGI(TAG, "AP mode active: SSID=%s IP=%s", s_ssid, s_ip);
@@ -650,7 +605,7 @@ static void start_mdns(void) {
     if (s_mdns_started) return;
     if (mdns_init() == ESP_OK) {
         mdns_hostname_set("lumicube");
-        mdns_instance_name_set("LumiCube V1 Prism Player");
+        mdns_instance_name_set("LumiCube");
         mdns_service_add("LumiCube Web", "_http", "_tcp", 80, NULL, 0);
         s_mdns_started = true;
     }
@@ -664,7 +619,6 @@ void wifi_web_start(void) {
     s_ip[0] = '\0';
     s_ssid[0] = '\0';
 
-    bool sta_ok = false;
     if (s_cfg && s_cfg->wifi_ssid[0]) {
         strncpy(s_ssid, s_cfg->wifi_ssid, sizeof(s_ssid) - 1);
         wifi_config_t sta_cfg;
@@ -680,25 +634,46 @@ void wifi_web_start(void) {
         ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta_cfg));
         ESP_ERROR_CHECK(esp_wifi_start());
 
-        EventBits_t bits = xEventGroupWaitBits(s_wifi_eg, BIT_STA_GOT_IP | BIT_STA_FAIL,
-                                               pdFALSE, pdFALSE, pdMS_TO_TICKS(12000));
-        sta_ok = (bits & BIT_STA_GOT_IP) != 0;
+        s_join_start = xTaskGetTickCount();
+        s_joining = true;
+        return;
     }
 
-    if (sta_ok) {
+    start_ap_mode();
+    start_http_server();
+}
+
+/* Only Improv waits synchronously for an address, on its own serial task. */
+bool wifi_web_poll(void) {
+    if (!s_active) return false;
+    EventBits_t bits = xEventGroupGetBits(s_wifi_eg);
+    if (bits & BIT_RECONNECT) {
+        if (xTaskGetTickCount() - s_reconnect_start < pdMS_TO_TICKS(600)) return false;
+        wifi_web_stop();
+        wifi_web_start();
+        return !s_joining;
+    }
+    if (!s_joining) return false;
+    if (!(bits & (BIT_STA_GOT_IP | BIT_STA_FAIL)) &&
+        xTaskGetTickCount() - s_join_start < pdMS_TO_TICKS(12000)) return false;
+    s_joining = false;
+    if (bits & BIT_STA_GOT_IP) {
         start_mdns();
         start_sntp();
     } else {
         start_ap_mode();
     }
     start_http_server();
+    return true;
 }
 
 void wifi_web_stop(void) {
     if (!s_active) return;
     s_active = false;
+    s_joining = false;
     s_dns_run = false;
     stop_http_server();
+    xEventGroupClearBits(s_wifi_eg, BIT_RECONNECT);
     stop_sntp();
     if (s_mdns_started) {
         mdns_free();

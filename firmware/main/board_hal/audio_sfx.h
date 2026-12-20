@@ -13,13 +13,11 @@ typedef enum {
 } audio_sfx_id_t;
 
 typedef struct {
-    bool valid;
     float energy;          /* 0.0..1.0 smoothed ambient loudness above floor */
     float bass;            /* 0.0..1.0 low-frequency beat envelope */
     float pan;             /* -1.0 (left) .. +1.0 (right) dual-mic balance */
     float peak_pulse;      /* 0.0..1.0 transient clap/snap impulse */
     float blow;            /* 0.0..1.0 sustained wind/blow turbulence */
-    int64_t last_active_us;/* timestamp of last sound above quiet threshold */
 } audio_mic_state_t;
 
 bool audio_sfx_init(i2c_master_bus_handle_t bus);

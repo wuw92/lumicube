@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compile & run V5 Jellyfish + Sealed Flame native C simulator; build PNG sheets + GIFs."""
+"""Run the native control and microphone tests, then render V5 sheets and GIFs."""
+import os
 import subprocess
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -7,11 +8,6 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "tools" / "sim_out"
 OUT.mkdir(parents=True, exist_ok=True)
-
-
-def win_to_wsl(p: Path) -> str:
-    s = str(p).replace("\\", "/")
-    return f"/mnt/{s[0].lower()}{s[2:]}"
 
 
 def rgb565_to_img(raw: bytes, w=480, h=480) -> Image.Image:
@@ -53,24 +49,24 @@ def build_gif(bin_path: Path, gif_path: Path):
     print(f"Saved GIF ({n} frames): {gif_path}")
 
 
+def run_native(name, sources, *args):
+    runner = ["wsl", "-d", "Ubuntu", "--"] if os.name == "nt" else []
+    exe = f"tools/sim_out/{name}"
+    cmd = [
+        "env", "TMPDIR=tools/sim_out", "gcc", "-O2", "-Wall", "-Wextra", "-Werror",
+        "-Itools/sim_stubs", "-Ifirmware/main/board_hal", "-Ifirmware/main/settings_nvs",
+        "-Ifirmware/main/prism_player", f"tools/{name}.c", "firmware/main/prism_player/gfx.c",
+        *(f"firmware/main/{source}.c" for source in sources), "-lm", "-o", exe,
+    ]
+    subprocess.run(runner + cmd, cwd=ROOT, check=True)
+    subprocess.run(runner + [exe, *args], cwd=ROOT, check=True)
+
+
 def main():
-    wsl_root = win_to_wsl(ROOT)
-    bin_path = f"{wsl_root}/tools/sim_out/sim_v5"
-    cmd = (
-        f"gcc -O2 -Wall -Wextra -Werror "
-        f"-I{wsl_root}/tools/sim_stubs "
-        f"-I{wsl_root}/firmware/main/board_hal "
-        f"-I{wsl_root}/firmware/main/settings_nvs "
-        f"-I{wsl_root}/firmware/main/prism_player "
-        f"{wsl_root}/tools/sim_v5.c "
-        f"{wsl_root}/firmware/main/prism_player/jellyfish.c "
-        f"{wsl_root}/firmware/main/prism_player/flame.c "
-        f"{wsl_root}/firmware/main/prism_player/ondevice_ui.c "
-        f"{wsl_root}/firmware/main/prism_player/gfx.c "
-        f"-lm -o {bin_path} && {bin_path} {wsl_root}/tools/sim_out"
-    )
-    print("Compiling & running V5 Jellyfish + Flame simulator via WSL gcc...")
-    subprocess.run(["wsl", "-d", "Ubuntu", "--", "bash", "-lc", cmd], check=True)
+    run_native("test_controls", ["prism_player/ondevice_ui"])
+    run_native("test_blow", ["board_hal/mic_analysis", "prism_player/flame"])
+    run_native("sim_v5", ["prism_player/jellyfish", "prism_player/flame", "prism_player/ondevice_ui"],
+               "tools/sim_out")
 
     build_sheet([
         ("1. Abyssal Jellyfish (Serene Drift)", OUT / "jelly_1_calm.raw"),
@@ -89,8 +85,8 @@ def main():
     build_gif(OUT / "flame_frames.bin", OUT / "flame_demo.gif")
 
     build_sheet([
-        ("1. Exhibit Picker (Live Jellyfish)",  OUT / "ui_1_picker_jelly.raw"),
-        ("2. Exhibit Picker (Live Flame)",      OUT / "ui_2_picker_flame.raw"),
+        ("1. KEY3: Jellyfish",                  OUT / "ui_1_jelly.raw"),
+        ("2. KEY3: Sealed Flame",               OUT / "ui_2_flame.raw"),
         ("3. Quick Settings (Zero-Web Menu)",   OUT / "ui_3_settings.raw"),
         ("4. Upgraded Smooth Vector Clock",     OUT / "ui_4_clock.raw"),
     ], OUT / "ui_sheet.png")

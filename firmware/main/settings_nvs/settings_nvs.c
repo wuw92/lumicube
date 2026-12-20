@@ -2,7 +2,6 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "esp_log.h"
-#include <stdio.h>
 #include <string.h>
 
 static const char *TAG = "settings_nvs";
@@ -22,10 +21,7 @@ static void set_defaults(lumi_settings_t *s) {
     s->tz_offset_h         = 8;
     s->scene               = LUMI_SCENE_JELLYFISH;
     s->theme_id            = 0;
-    s->ambient_style       = 0;
     s->sfx_enabled         = true;
-    strncpy(s->memo_title, "FOCUS", sizeof(s->memo_title) - 1);
-    strncpy(s->memo_sub, "LUMICUBE", sizeof(s->memo_sub) - 1);
 }
 
 void settings_nvs_init(void) {
@@ -86,24 +82,15 @@ void settings_nvs_load(lumi_settings_t *out) {
     if (nvs_get_i8(h, "tz_off", &i8) == ESP_OK && i8 >= -12 && i8 <= 14) {
         out->tz_offset_h = i8;
     }
-    if (nvs_get_u8(h, "scene", &u8) == ESP_OK && u8 < LUMI_SCENE_COUNT) {
+    if (nvs_get_u8(h, "scene", &u8) == ESP_OK && lumi_scene_valid(u8)) {
         out->scene = (lumi_scene_t)u8;
     }
     if (nvs_get_u8(h, "theme_id", &u8) == ESP_OK && u8 <= 3) {
         out->theme_id = u8;
     }
-    if (nvs_get_u8(h, "amb_sty", &u8) == ESP_OK && u8 <= 2) {
-        out->ambient_style = u8;
-    }
     if (nvs_get_u8(h, "sfx_en", &u8) == ESP_OK) {
         out->sfx_enabled = (u8 != 0);
     }
-
-    char tmp[LUMI_MAX_MEMO_SUB];
-    read_str(h, "memo_t", tmp, sizeof(out->memo_title));
-    if (tmp[0]) strncpy(out->memo_title, tmp, sizeof(out->memo_title) - 1);
-    read_str(h, "memo_s", tmp, sizeof(out->memo_sub));
-    if (tmp[0]) strncpy(out->memo_sub, tmp, sizeof(out->memo_sub) - 1);
 
     read_str(h, "last_clip", out->last_clip, sizeof(out->last_clip));
     read_str(h, "wifi_ssid", out->wifi_ssid, sizeof(out->wifi_ssid));
@@ -133,13 +120,8 @@ void settings_nvs_save(const lumi_settings_t *in) {
     nvs_set_i8(h, "tz_off", in->tz_offset_h);
     nvs_set_u8(h, "scene", (uint8_t)in->scene);
     nvs_set_u8(h, "theme_id", in->theme_id);
-    nvs_set_u8(h, "amb_sty", in->ambient_style);
     nvs_set_u8(h, "sfx_en", in->sfx_enabled ? 1 : 0);
-    nvs_set_str(h, "memo_t", in->memo_title);
-    nvs_set_str(h, "memo_s", in->memo_sub);
-    nvs_set_str(h, "last_clip", in->last_clip);
-    nvs_set_str(h, "wifi_ssid", in->wifi_ssid);
-    nvs_set_str(h, "wifi_pass", in->wifi_pass);
+    /* The player and provisioning paths persist their own keys independently. */
     nvs_set_str(h, "dis_clips", in->disabled_clips);
 
     nvs_commit(h);
@@ -234,10 +216,7 @@ void settings_nvs_to_json(const lumi_settings_t *s, cJSON *dst) {
     cJSON_AddNumberToObject(dst, "tz_offset_h", s->tz_offset_h);
     cJSON_AddNumberToObject(dst, "scene", (int)s->scene);
     cJSON_AddNumberToObject(dst, "theme_id", s->theme_id);
-    cJSON_AddNumberToObject(dst, "ambient_style", s->ambient_style);
     cJSON_AddBoolToObject(dst, "sfx_enabled", s->sfx_enabled);
-    cJSON_AddStringToObject(dst, "memo_title", s->memo_title);
-    cJSON_AddStringToObject(dst, "memo_sub", s->memo_sub);
     cJSON_AddStringToObject(dst, "wifi_ssid", s->wifi_ssid);
 }
 
@@ -279,21 +258,12 @@ void settings_nvs_apply_json(lumi_settings_t *s, const cJSON *src) {
         if (v->valueint >= -12 && v->valueint <= 14) s->tz_offset_h = (int8_t)v->valueint;
     }
     if ((v = cJSON_GetObjectItem(src, "scene")) && cJSON_IsNumber(v)) {
-        if (v->valueint >= 0 && v->valueint < LUMI_SCENE_COUNT) s->scene = (lumi_scene_t)v->valueint;
+        if (lumi_scene_valid(v->valueint)) s->scene = (lumi_scene_t)v->valueint;
     }
     if ((v = cJSON_GetObjectItem(src, "theme_id")) && cJSON_IsNumber(v)) {
         if (v->valueint >= 0 && v->valueint <= 3) s->theme_id = (uint8_t)v->valueint;
     }
-    if ((v = cJSON_GetObjectItem(src, "ambient_style")) && cJSON_IsNumber(v)) {
-        if (v->valueint >= 0 && v->valueint <= 2) s->ambient_style = (uint8_t)v->valueint;
-    }
     if ((v = cJSON_GetObjectItem(src, "sfx_enabled")) && cJSON_IsBool(v)) {
         s->sfx_enabled = cJSON_IsTrue(v);
-    }
-    if ((v = cJSON_GetObjectItem(src, "memo_title")) && cJSON_IsString(v)) {
-        snprintf(s->memo_title, sizeof(s->memo_title), "%.39s", v->valuestring);
-    }
-    if ((v = cJSON_GetObjectItem(src, "memo_sub")) && cJSON_IsString(v)) {
-        snprintf(s->memo_sub, sizeof(s->memo_sub), "%.47s", v->valuestring);
     }
 }

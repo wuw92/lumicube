@@ -46,48 +46,27 @@ int main(int argc, char **argv) {
     snprintf(path, sizeof(path), "%s/02_clock_cyan.ppm", out_dir);
     save_ppm(path, fb);
 
-    /* 3. Memo (Amber) */
-    gfx_render_memo(fb, 1.2f, "FOCUS", "DEEP WORK", 1);
-    snprintf(path, sizeof(path), "%s/03_memo_amber.ppm", out_dir);
-    save_ppm(path, fb);
-
-    /* 4. Ambient: Aurora Orbital (Violet) */
-    gfx_render_ambient(fb, 3.1f, 0, 2);
-    snprintf(path, sizeof(path), "%s/04_ambient_aurora.ppm", out_dir);
-    save_ppm(path, fb);
-
-    /* 5. Ambient: 3D Warp Starfield (Cyan) */
-    gfx_render_ambient(fb, 4.7f, 1, 0);
-    snprintf(path, sizeof(path), "%s/05_ambient_starfield.ppm", out_dir);
-    save_ppm(path, fb);
-
-    /* 6. Ambient: Hologram Vinyl (Amber) */
-    gfx_render_ambient(fb, 2.2f, 2, 1);
-    snprintf(path, sizeof(path), "%s/06_ambient_vinyl.ppm", out_dir);
-    save_ppm(path, fb);
-
-    /* 7. HUD Overlay on Clock */
+    /* 3. HUD Overlay on Clock */
     gfx_render_clock(fb, 2.4f, &rtc, &bat, 0);
     hud_info_t hi = {
         .bat = bat, .rtc = rtc, .prism_mode = PRISM_MODE_KEY_SIDE,
-        .brightness = 224, .clip_name = "01_totoro_leaf.prism",
-        .clip_index = 0, .clip_count = 2,
+        .brightness = 224,
         .wifi_on = true, .wifi_ap_mode = false, .wifi_ssid = "HomeWiFi", .wifi_ip = "192.168.1.42",
         .sleep_enabled = true, .sleep_start = 23, .sleep_end = 7,
     };
     gfx_render_hud(fb, &hi);
-    snprintf(path, sizeof(path), "%s/07_hud.ppm", out_dir);
+    snprintf(path, sizeof(path), "%s/03_hud.ppm", out_dir);
     save_ppm(path, fb);
 
-    /* 8. Wi-Fi Card */
+    /* 4. Wi-Fi Card */
     gfx_clear(fb);
     gfx_render_wifi_card(fb, true, "LumiCube-A1B2", "192.168.4.1");
-    snprintf(path, sizeof(path), "%s/08_wifi_card.ppm", out_dir);
+    snprintf(path, sizeof(path), "%s/04_wifi_card.ppm", out_dir);
     save_ppm(path, fb);
 
-    /* 9. Shutdown */
+    /* 5. Shutdown */
     gfx_render_shutdown(fb);
-    snprintf(path, sizeof(path), "%s/09_shutdown.ppm", out_dir);
+    snprintf(path, sizeof(path), "%s/05_shutdown.ppm", out_dir);
     save_ppm(path, fb);
 
     return 0;

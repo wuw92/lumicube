@@ -25,7 +25,6 @@ typedef struct {
     void (*on_clips_changed)(void);
     void (*on_play_clip)(const char *clip_name);
     void (*on_settings_changed)(void);
-    void (*on_signal)(const char *label, uint16_t color_rgb565, int ttl_sec, bool play_sfx);
     void (*on_request_reboot)(void);
     void (*on_request_poweroff)(void);
     void (*get_runtime_info)(wifi_runtime_info_t *out);
@@ -39,6 +38,7 @@ typedef struct {
 
 void wifi_web_init(lumi_settings_t *settings, const wifi_web_hooks_t *hooks);
 void wifi_web_start(void);
+bool wifi_web_poll(void);
 void wifi_web_stop(void);
 bool wifi_web_is_active(void);
 wifi_status_t wifi_web_get_status(void);

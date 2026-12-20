@@ -1,8 +1,8 @@
 /*
  * LumiCube V5 — Sealed Floating Flame ("被封印的微火")
  *
- * Real 88x120 dual-channel fluid advection + curl turbulence simulation (heat + smoke)
- * bilinearly upscaled 3x to 264x360 centered on a pure #000000 NPBS prism background.
+ * Dual-channel fluid advection + curl turbulence simulation (heat + smoke)
+ * bilinearly upscaled on a pure #000000 NPBS prism background.
  * No wick, no candle: pure floating fire that bends & blows out into curling silver-blue
  * smoke when you blow on the prism, and re-ignites with golden flint sparks on a desk tap.
  */
@@ -60,7 +60,6 @@ void flame_init(flame_state_t *st) {
 void flame_ignite(flame_state_t *st) {
     if (!st) return;
     st->mode = FLAME_STATE_BURNING;
-    st->blow_hold_s = 0.0f;
     st->ignite_flash = 1.0f;
     st->ember_glow = 1.0f;
 
@@ -95,7 +94,6 @@ void flame_ignite(flame_state_t *st) {
 void flame_extinguish(flame_state_t *st) {
     if (!st || st->mode == FLAME_STATE_EXTINGUISHED) return;
     st->mode = FLAME_STATE_EXTINGUISHED;
-    st->blow_hold_s = 0.0f;
     st->ember_glow = 1.0f;
     /* Convert living flame heat directly into curling smoke plume */
     const int n = FLAME_GRID_W * FLAME_GRID_H;
@@ -145,14 +143,8 @@ void flame_step_and_render(flame_state_t *st, uint16_t *fb,
     if (blow < 0.0f) blow = 0.0f; else if (blow > 1.0f) blow = 1.0f;
 
     if (st->mode == FLAME_STATE_BURNING) {
-        if (blow > 0.56f) {
-            st->blow_hold_s += dt_sec;
-            if (st->blow_hold_s >= 0.22f) {
-                flame_extinguish(st);
-            }
-        } else {
-            st->blow_hold_s = fmaxf(0.0f, st->blow_hold_s - dt_sec * 1.5f);
-        }
+        /* mic_blow already measures sustained wind in sample time. */
+        if (blow >= 0.70f) flame_extinguish(st);
     } else {
         st->ember_glow *= expf(-0.32f * dt_sec);
         if (in->tap_trigger) {
