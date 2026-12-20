@@ -62,11 +62,51 @@ static void check_sound(sound_t sound, bool extinguish) {
     assert(flame.mode == FLAME_STATE_BURNING);
 }
 
+static void check_wisp(void) {
+    rtc_time_t rtc = { .valid = false, .hour = 23 };
+    flame_input_t in = { .rtc = &rtc };
+    flame_init(&flame);
+    flame_step_and_render(&flame, fb, 0.05f, 0, &in);
+    assert(flame.mood == WISP_CALM);
+    rtc.valid = true;
+    flame_step_and_render(&flame, fb, 0.05f, 0.05f, &in);
+    assert(flame.mood == WISP_SLEEPY);
+    rtc.hour = 5;
+    flame_step_and_render(&flame, fb, 0.05f, 0.10f, &in);
+    assert(flame.mood == WISP_SLEEPY);
+    in.mic_energy = 0.4f;
+    in.mic_pan = -0.8f;
+    flame_step_and_render(&flame, fb, 0.05f, 0.15f, &in);
+    assert(flame.mood == WISP_CURIOUS && flame.gaze_x < 0);
+    in.mic_pan = 0.8f;
+    flame_step_and_render(&flame, fb, 0.05f, 0.20f, &in);
+    assert(flame.gaze_x > 0);
+    in.mic_blow = 0.35f;
+    flame_step_and_render(&flame, fb, 0.05f, 0.25f, &in);
+    assert(flame.mood == WISP_DODGING && flame.flare > 0);
+    float burst = flame.flare;
+    flame_step_and_render(&flame, fb, 0.05f, 0.30f, &in);
+    assert(flame.flare < burst);
+    rtc.hour = 6;
+    in.mic_blow = in.mic_energy = 0;
+    flame_step_and_render(&flame, fb, 0.05f, 0.35f, &in);
+    assert(flame.mood == WISP_CALM);
+    flame_extinguish(&flame);
+    in.tap_trigger = true;
+    flame_step_and_render(&flame, fb, 0.05f, 0.40f, &in);
+    assert(flame.mood == WISP_IGNITING);
+    in.tap_trigger = false;
+    for (int i = 1; i < 15; ++i) flame_step_and_render(&flame, fb, 0.05f, 0.40f + i * 0.05f, &in);
+    assert(flame.mood == WISP_CALM);
+    puts("PASS: LumiWisp RTC boundaries, sound tracking, gust priority, spark burst, rekindling");
+}
+
 int main(void) {
     for (sound_t sound = ROOM; sound <= NOISY_ROOM; ++sound) check_sound(sound, false);
     check_sound(BUFFET, true);
     check_sound(OPPOSITE_PHASE, true);
     check_sound(STRONG_BLOW, true);
+    check_wisp();
     puts("PASS: room, speech, chatter, sibilants, fan, clap, puff, breeze, gaps, elevated floor, "
          "sustained buffet, opposite phase, broadband blow, tap ignite");
 }

@@ -403,6 +403,7 @@ void app_main(void) {
                     .mic_pan     = mic.pan,
                     .tap_trigger = tap_now,
                     .chem_id     = s_settings.theme_id,
+                    .rtc         = &rtc,
                 };
                 flame_step_and_render(s_flame, fb, dt_sec, t_sec, &fin);
                 period_us = 50000; /* 20 fps */

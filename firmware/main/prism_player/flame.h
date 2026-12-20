@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "rtc_pcf85063.h"
 
 #define FLAME_GRID_W    84
 #define FLAME_GRID_H    96
@@ -11,6 +12,10 @@ typedef enum {
     FLAME_STATE_BURNING = 0,
     FLAME_STATE_EXTINGUISHED = 1,
 } flame_mode_t;
+
+typedef enum {
+    WISP_CALM, WISP_CURIOUS, WISP_DODGING, WISP_SLEEPY, WISP_IGNITING,
+} wisp_mood_t;
 
 typedef struct {
     float height, phase, drift;
@@ -24,6 +29,9 @@ typedef struct {
     float wind_x;        /* smoothed horizontal wind force */
     float ember_glow;    /* 0..1 dying ember pinpoint after extinguish */
     float ignite_flash;  /* 0..1 bright ignition bloom */
+    wisp_mood_t mood;
+    float gaze_x, gaze_y, breath_phase, blink_in, flare;
+    uint32_t blink_seed;
     float density[2][FLAME_GRID_W * FLAME_GRID_H]; /* heat becomes smoke on blow-out */
     int active;
     flame_spark_t sp[FLAME_NUM_SPARK];
@@ -37,6 +45,7 @@ typedef struct {
     float mic_pan;      /* wind direction bias */
     bool  tap_trigger;  /* desk tap re-ignites when extinguished */
     uint8_t chem_id;    /* 0..2 */
+    const rtc_time_t *rtc;
 } flame_input_t;
 
 void flame_init(flame_state_t *st);

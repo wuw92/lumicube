@@ -81,45 +81,40 @@ static void sim_flame(const char *out_dir) {
     if (!fanim) { perror(path); exit(1); }
 
     const float dt = 0.04f;
-    /* Warm up fluid 35 frames so steady floating flame is established */
-    flame_input_t warm = { 0 };
+    rtc_time_t rtc = { .valid = true, .hour = 14 };
+    flame_input_t warm = { .rtc = &rtc };
     for (int w = 0; w < 35; w++) {
         flame_step_and_render(&st, s_fb, dt, w * dt, &warm);
     }
 
-    for (int f = 0; f < 180; f++) {
+    for (int f = 0; f < 300; f++) {
         float t = (35 + f) * dt;
-        flame_input_t in;
-        memset(&in, 0, sizeof(in));
-
-        if (f < 40) {
-            /* 1. Serene Floating Amber Fire */
-            in.chem_id = 0;
-        } else if (f < 75) {
-            /* 2. Blowing Wind -> Bends Flame -> Extinguish into Smoke! */
-            in.chem_id = 0;
+        flame_input_t in = { .rtc = &rtc };
+        if (f >= 72 && f < 115) {
             in.mic_pan = 0.8f;
-            in.mic_blow = (f < 55) ? 0.42f : 0.85f;
-        } else if (f < 118) {
-            /* 3. Curling Smoke + Dying Ember -> Tap Re-Ignite! */
-            in.chem_id = 0;
-            if (f == 108) in.tap_trigger = true;
-        } else {
-            /* 4. Spirit Cyan Mystical Flame */
+            in.mic_blow = (f < 104) ? 0.42f : 0.85f;
+        } else if (f == 160) {
+            in.tap_trigger = true;
+        } else if (f >= 198 && f < 248) {
             in.chem_id = 1;
             in.mic_energy = 0.35f;
+            in.mic_pan = f < 222 ? -0.9f : 0.9f;
+        } else if (f >= 248) {
+            rtc.hour = 23;
         }
 
         flame_step_and_render(&st, s_fb, dt, t, &in);
         if ((f & 1) == 0) fwrite(s_fb, 2, 480 * 480, fanim);
 
         if (f == 20)  { snprintf(path, sizeof(path), "%s/flame_1_burn.raw", out_dir); dump_raw(path); }
-        if (f == 52)  { snprintf(path, sizeof(path), "%s/flame_2_blow.raw", out_dir); dump_raw(path); }
-        if (f == 92)  { snprintf(path, sizeof(path), "%s/flame_3_smoke.raw", out_dir); dump_raw(path); }
-        if (f == 156) { snprintf(path, sizeof(path), "%s/flame_4_cyan.raw", out_dir); dump_raw(path); }
+        if (f == 76)  { snprintf(path, sizeof(path), "%s/flame_2_blow.raw", out_dir); dump_raw(path); }
+        if (f == 142) { snprintf(path, sizeof(path), "%s/flame_3_smoke.raw", out_dir); dump_raw(path); }
+        if (f == 212) { snprintf(path, sizeof(path), "%s/flame_4_cyan.raw", out_dir); dump_raw(path); }
+        if (f == 168) { snprintf(path, sizeof(path), "%s/flame_5_ignite.raw", out_dir); dump_raw(path); }
+        if (f == 272) { snprintf(path, sizeof(path), "%s/flame_6_sleep.raw", out_dir); dump_raw(path); }
     }
     fclose(fanim);
-    printf("Simulated 180 Flame frames\n");
+    printf("Simulated 300 LumiWisp frames\n");
 }
 
 static void sim_ui(const char *out_dir) {

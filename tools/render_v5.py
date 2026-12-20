@@ -23,7 +23,8 @@ def rgb565_to_img(raw: bytes, w=480, h=480) -> Image.Image:
 
 
 def build_sheet(tiles, out_path: Path):
-    sheet = Image.new("RGB", (980, 1020), (12, 16, 24))
+    rows = (len(tiles) + 1) // 2
+    sheet = Image.new("RGB", (980, 12 + rows * 504), (12, 16, 24))
     draw = ImageDraw.Draw(sheet)
     for idx, (label, p) in enumerate(tiles):
         im = rgb565_to_img(p.read_bytes())
@@ -77,10 +78,12 @@ def main():
     build_gif(OUT / "jelly_frames.bin", OUT / "jellyfish_demo.gif")
 
     build_sheet([
-        ("1. Sealed Amber Fire (Floating)",     OUT / "flame_1_burn.raw"),
-        ("2. Gentle Blow (Wind-Bent + Sparks)", OUT / "flame_2_blow.raw"),
-        ("3. Blown Out (Curling Smoke + Ember)",OUT / "flame_3_smoke.raw"),
-        ("4. Spirit Cyan Mystical Flame",       OUT / "flame_4_cyan.raw"),
+        ("1. LumiWisp / Calm",                  OUT / "flame_1_burn.raw"),
+        ("2. Dodging a draft / Spark burst",    OUT / "flame_2_blow.raw"),
+        ("3. Blown out / Ember heart",          OUT / "flame_3_smoke.raw"),
+        ("4. Curious / Listening to the left",  OUT / "flame_4_cyan.raw"),
+        ("5. Rekindled / Wide awake",           OUT / "flame_5_ignite.raw"),
+        ("6. Sleepy / 23:00",                   OUT / "flame_6_sleep.raw"),
     ], OUT / "flame_sheet.png")
     build_gif(OUT / "flame_frames.bin", OUT / "flame_demo.gif")
 

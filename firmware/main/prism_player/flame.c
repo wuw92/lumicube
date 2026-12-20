@@ -1,4 +1,4 @@
-/* LumiCube — 被封印的微火. Three fuel jets in a shared, rising vortex field. */
+/* LumiWisp — a little fire spirit living in three rising fuel jets. */
 #include "flame.h"
 #include "gfx.h"
 #include <math.h>
@@ -56,6 +56,8 @@ void flame_init(flame_state_t *st) {
     }
     st->mode = FLAME_STATE_BURNING;
     st->ember_glow = 1;
+    st->blink_in = 3.2f;
+    st->blink_seed = 0x425729U;
     st->initialized = true;
 }
 
@@ -63,6 +65,7 @@ void flame_ignite(flame_state_t *st) {
     if (!st) return;
     st->mode = FLAME_STATE_BURNING;
     st->ignite_flash = st->ember_glow = 1;
+    st->blink_in = 3.2f;
     memset(st->density[st->active], 0, sizeof(st->density[0]));
     for (int i = 0; i < FLAME_NUM_SPARK; ++i) {
         st->sp[i].height = 0;
@@ -75,6 +78,7 @@ void flame_extinguish(flame_state_t *st) {
     st->mode = FLAME_STATE_EXTINGUISHED;
     st->ember_glow = 1;
     st->ignite_flash = 0;
+    st->flare = 0;
     /* The existing heat field now advects as smoke; wind carries its embers away. */
 }
 
@@ -103,7 +107,42 @@ static void jet(float *row, float center, float width, float fuel, float skew) {
     }
 }
 
-static void advect(flame_state_t *st, float dt, float t) {
+typedef struct {
+    float x, y, tilt, breath;
+} wisp_pose_t;
+
+static wisp_pose_t step_wisp(flame_state_t *st, const flame_input_t *in, float dt, float t) {
+    wisp_mood_t mood = WISP_CALM;
+    if (st->ignite_flash > 0) mood = WISP_IGNITING;
+    else if (in->mic_blow > 0.18f) mood = WISP_DODGING;
+    else if (in->mic_energy > 0.15f) mood = WISP_CURIOUS;
+    else if (in->rtc && in->rtc->valid && (in->rtc->hour >= 23 || in->rtc->hour < 6)) mood = WISP_SLEEPY;
+
+    if (mood == WISP_DODGING && st->mood != mood) st->flare = 1;
+    else st->flare = unit(st->flare - dt * 2.15f);
+    st->mood = mood;
+    st->blink_in -= dt;
+    if (st->blink_in < -0.19f) {
+        st->blink_seed = st->blink_seed * 1664525U + 1013904223U;
+        st->blink_in = 2.8f + (st->blink_seed >> 16) * (1.51f / 65535);
+    }
+    float look = mood == WISP_CURIOUS ? 4.0f * in->mic_pan : 2.1f * wave(st, t * 0.28f);
+    float lift = mood == WISP_CURIOUS ? -1.3f : mood == WISP_SLEEPY ? 2.2f : wave(st, t * 0.47f);
+    st->gaze_x += (look - st->gaze_x) * dt * 10;
+    st->gaze_y += (lift - st->gaze_y) * dt * 10;
+    st->breath_phase += dt * (mood == WISP_SLEEPY ? 0.18f : 0.39f);
+    if (st->breath_phase >= 1) st->breath_phase -= 1;
+    float breath = wave(st, st->breath_phase);
+    float sway = wave(st, t * 0.46f);
+    return (wisp_pose_t) {
+        .x = CX + 4 * sway + st->wind_x * 14,
+        .y = CY - 43 - 3 * breath + 3 * fabsf(st->wind_x),
+        .tilt = 0.045f * sway + 0.17f * st->wind_x,
+        .breath = breath,
+    };
+}
+
+static void advect(flame_state_t *st, const wisp_pose_t *pose, float dt, float t) {
     const float *src = st->density[st->active];
     st->active ^= 1;
     float *dst = st->density[st->active];
@@ -116,6 +155,8 @@ static void advect(flame_state_t *st, float dt, float t) {
         rise[x] = (lit ? 1.75f : 1.05f) * step * (1 + 0.23f * spin[x] + 0.15f * counter[x]);
     }
     float growth = unit((1 - st->ignite_flash) * 1.55f);
+    float body_y = CY + (pose->y + 4 - CY) * growth;
+    float inv_height = 1 / (64 * growth);
     float main_h = (56 + 5 * wave(st, t * 0.74f)) * growth;
     float left_h = (36 + 9 * wave(st, t * 0.83f + 0.35f)) * growth;
     float right_h = (41 + 10 * wave(st, t * 0.64f)) * growth;
@@ -150,6 +191,12 @@ static void advect(flame_state_t *st, float dt, float t) {
                 (0.31f + 0.39f * left) * base * unit(left * 7), 1.25f);
             jet(row, center + spread - 3 * c + 3 * b + 2 * a, (1.2f + 6.2f * right) * base,
                 (0.37f + 0.36f * right) * base * unit(right * 7), -1.25f);
+            /* Anchor the round belly and the eyes to the same moving fuel source. */
+            float dy = (OY + 4 * y - body_y) * inv_height;
+            float body = unit(1 - dy * dy);
+            float width = (20 + pose->breath) * body * (1.5f - 0.5f * body);
+            jet(row, (pose->x - OX) * 0.25f - dy * st->wind_x * 3, width * growth,
+                body * (1.05f + 0.19f * st->flare) * growth, 0);
         } else if (!lit && h >= 0) {
             float plume = st->ember_glow * unit((1 - st->ember_glow) * 5.2f - u) * (1 - u);
             float lift = unit(h * 0.12f);
@@ -260,6 +307,141 @@ static void draw_cradle(uint16_t *fb, float intensity) {
     gfx_add_circle_aa(fb, CX, CY, 12, 255, 179, 55, 0.52f * intensity);
 }
 
+/* Squared-distance coverage keeps the one-pixel AA fringe free of square roots. */
+static void dot(uint16_t *fb, float cx, float cy, float r, uint16_t color, int alpha) {
+    float inv = 0.5f / r;
+    for (int y = (int)(cy - r - 1); y <= cy + r + 1; ++y) {
+        float dy = y + 0.5f - cy;
+        float edge = r * r - dy * dy;
+        for (int x = (int)(cx - r - 1); x <= cx + r + 1; ++x) {
+            float dx = x + 0.5f - cx;
+            float a = unit(0.5f + (edge - dx * dx) * inv);
+            if (a > 0) gfx_blend_px(fb, x, y, color, alpha * a);
+        }
+    }
+}
+
+static void smile(uint16_t *fb, float cx, float cy, float tilt, float bend, uint16_t ink) {
+    for (int x = (int)cx - 8; x <= cx + 8; ++x) {
+        float dx = x + 0.5f - cx;
+        float arc = cy + dx * tilt + bend * (1 - dx * dx * 0.02f);
+        for (int y = (int)arc - 2; y <= arc + 2; ++y) {
+            float a = unit(2 - fabsf(y + 0.5f - arc)) * unit(8 - fabsf(dx));
+            gfx_blend_px(fb, x, y, ink, 255 * a);
+        }
+    }
+}
+
+static void draw_eye(const flame_state_t *st, uint16_t *fb, float cx, float cy,
+                     float tilt, int side, float closed, uint16_t ink) {
+    if (st->mood == WISP_DODGING) {
+        for (int y = (int)cy - 8; y <= cy + 8; ++y) {
+            float dy = y + 0.5f - cy;
+            float corner = cx + side * (1.7f * fabsf(dy) - 6) - dy * tilt;
+            for (int x = (int)corner - 4; x <= corner + 4; ++x) {
+                float a = unit(4 - fabsf(x + 0.5f - corner)) * unit(8 - fabsf(dy));
+                gfx_blend_px(fb, x, y, ink, 255 * a);
+            }
+        }
+        return;
+    }
+    if (closed > 0.82f) {
+        smile(fb, cx, cy + 1, tilt, 1.8f, ink);
+        return;
+    }
+
+    bool pop = st->mood == WISP_IGNITING;
+    bool curious = st->mood == WISP_CURIOUS;
+    float r = 13.7f + 0.45f * side + (pop ? 3.3f : curious ? 1.5f : 0);
+    float pupil = r * (pop ? 0.56f : 0.64f);
+    float px = cx + st->gaze_x - 0.9f * side, py = cy + st->gaze_y;
+    uint16_t iris = curious ? gfx_rgb565(131, 65, 25) : gfx_rgb565(87, 40, 29);
+    uint16_t outline = gfx_rgb565(94, 41, 18);
+    uint16_t cream = gfx_rgb565(255, 247, 213);
+    float inv = 0.5f / r, pinv = 0.5f / pupil;
+    for (int y = (int)(cy - r - 1); y <= cy + r + 1; ++y) {
+        float dy = y + 0.5f - cy, sy = y + 0.5f - py;
+        uint16_t *row = fb + y * PANEL_WIDTH;
+        uint16_t pupil_color = sy > pupil * 0.55f ? iris : ink;
+        for (int x = (int)(cx - r - 1); x <= cx + r + 1; ++x) {
+            float dx = x + 0.5f - cx;
+            float rim = 0.5f + (r * r - dx * dx - dy * dy) * inv;
+            float lid = dy + r * (1.25f - 2.1f * closed) - tilt * dx + 0.018f * dx * dx;
+            if (rim <= 0 || lid <= 0) continue;
+            float edge = rim < lid ? rim : lid;
+            float sx = x + 0.5f - px;
+            float pupil_edge = 0.5f + (pupil * pupil - sx * sx - sy * sy) * pinv;
+            if (edge < 2.4f) {
+                gfx_blend_px(fb, x, y, lid < rim ? ink : outline, 252 * unit(edge));
+                if (edge > 1.4f)
+                    gfx_blend_px(fb, x, y, pupil_edge > 0 ? pupil_color : cream, 255 * (edge - 1.4f));
+            } else {
+                row[x] = pupil_edge >= 1 ? pupil_color : cream;
+                if (pupil_edge > 0 && pupil_edge < 1)
+                    gfx_blend_px(fb, x, y, pupil_color, 255 * pupil_edge);
+            }
+        }
+    }
+    if (closed < 0.28f) dot(fb, px - 2.5f, py - 3.3f, curious || pop ? 3.7f : 3.1f, 0xffff, 255);
+    if (closed < 0.69f) dot(fb, px + 3.4f, py + 3.6f, 1.45f, cream, 250);
+}
+
+static void draw_wisp(const flame_state_t *st, const wisp_pose_t *p, uint16_t *fb) {
+    if (st->ignite_flash > 0.52f) return;
+    bool sleepy = st->mood == WISP_SLEEPY, wind = st->mood == WISP_DODGING;
+    float closed = unit(1.35f - fabsf(st->blink_in + 0.095f) * 14);
+    if (sleepy && closed < 0.57f) closed = 0.57f;
+    uint16_t ink = gfx_rgb565(43, 22, 31);
+    float eye_y = p->y - 3;
+    for (int side = -1; side <= 1; side += 2) {
+        float cheek_x = p->x + side * 34 - p->tilt * 10;
+        float cheek_y = eye_y + side * 34 * p->tilt + 13;
+        for (int y = (int)cheek_y - 6; y <= cheek_y + 6; ++y) {
+            float dy = (y + 0.5f - cheek_y) * 0.18f;
+            for (int x = (int)cheek_x - 11; x <= cheek_x + 11; ++x) {
+                float dx = (x + 0.5f - cheek_x) * 0.09f;
+                float a = unit(1 - dx * dx - dy * dy);
+                if (a > 0) gfx_blend_px(fb, x, y, gfx_rgb565(255, 47, 60), a * (wind ? 225 : 119));
+            }
+        }
+        draw_eye(st, fb, p->x + side * 23, eye_y + side * 23 * p->tilt, p->tilt, side, closed, ink);
+    }
+    float mx = p->x - p->tilt * 15, my = eye_y + 15;
+    if (st->mood == WISP_CURIOUS || st->ignite_flash > 0.20f) {
+        dot(fb, mx, my, 5.1f + p->breath * 0.6f, ink, 255);
+        dot(fb, mx, my + 2, 2.4f, gfx_rgb565(245, 110, 84), 218);
+    } else {
+        smile(fb, mx, my, p->tilt, wind ? -3.5f : sleepy ? 1.7f : 4.2f, ink);
+    }
+    if (st->flare > 0) {
+        for (int i = 0; i < 14; ++i) {
+            float angle = i * 0.382f + st->flare * 0.07f;
+            float dx = wave(st, angle), dy = wave(st, angle + 0.25f);
+            float radius = 65 + (1 - st->flare) * (38 + 17 * (i % 5));
+            float x = p->x + dx * radius, y = p->y + dy * radius;
+            gfx_add_line_aa(fb, x, y, x - dx * 9, y - dy * 9, 0.8f, 255, 124, 22, st->flare);
+            gfx_add_circle_aa(fb, x, y, 3, 255, 244, 161, st->flare);
+        }
+    }
+}
+
+static void draw_ember(const flame_state_t *st, uint16_t *fb, float t) {
+    float pulse = 0.78f + 0.22f * wave(st, t * 0.83f);
+    float glow = (0.35f + 0.65f * st->ember_glow) * pulse;
+    gfx_add_circle_aa(fb, CX, CY, 20 * pulse, 255, 52, 6, glow);
+    uint16_t red = gfx_rgb565(145 + 110 * pulse, 46 * pulse, 11);
+    for (int y = -7; y <= 8; ++y) {
+        float half = y < -3 ? 7 - (y + 3) * (y + 3) * 0.19f : (8 - y) * 0.65f;
+        for (int x = -7; x <= 7; ++x) {
+            float dx = x < 0 ? -x : x;
+            float notch = y + 4 + dx * 0.9f;
+            float a = unit(half - dx + 0.5f) * unit(notch);
+            gfx_blend_px(fb, CX + x, CY + y, red, 255 * a);
+        }
+    }
+    dot(fb, CX - 3, CY - 2, 1.8f, gfx_rgb565(255, 194, 74), 220 * pulse);
+}
+
 void flame_step_and_render(flame_state_t *st, uint16_t *fb, float dt, float t,
                            const flame_input_t *in) {
     if (!st || !fb || !in) return;
@@ -278,7 +460,9 @@ void flame_step_and_render(flame_state_t *st, uint16_t *fb, float dt, float t,
     wind += wave(st, t * 0.31f) * 0.15f + in->mic_energy * 0.35f * wave(st, t * 1.2f);
     st->wind_x += (wind - st->wind_x) * dt * 9;
 
-    advect(st, dt, t);
+    wisp_pose_t pose = {0};
+    if (st->mode == FLAME_STATE_BURNING) pose = step_wisp(st, in, dt, t);
+    advect(st, &pose, dt, t);
     step_sparks(st, dt);
     gfx_clear(fb);
     draw_sparks(st, fb, false);
@@ -291,9 +475,8 @@ void flame_step_and_render(flame_state_t *st, uint16_t *fb, float dt, float t,
             gfx_add_circle_aa(fb, CX, CY, 40 * flash, 255, 248, 213, flash);
         }
     } else {
-        float eg = fmaxf(st->ember_glow, 0.10f + 0.06f * wave(st, t * 0.35f));
-        gfx_add_circle_aa(fb, CX, CY, 15, 255, 71, 9, eg);
-        gfx_add_circle_aa(fb, CX, CY, 5, 255, 211, 115, eg);
+        draw_ember(st, fb, t);
     }
     draw_sparks(st, fb, true);
+    if (st->mode == FLAME_STATE_BURNING) draw_wisp(st, &pose, fb);
 }
