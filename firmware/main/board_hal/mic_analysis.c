@@ -12,11 +12,11 @@ audio_mic_state_t mic_analyze(mic_analysis_t *d, const int16_t *pcm, int frames)
             float sample = *pcm++;
             d->dc[c] += 0.006f * (sample - d->dc[c]);
             float x = sample - d->dc[c];
-            /* Two ~90 Hz poles isolate wind rumble; also require broadband hiss. */
-            d->low[c] += 0.035f * (x - d->low[c]);
-            d->bass[c] += 0.035f * (d->low[c] - d->bass[c]);
-            d->mid[c] += 0.32f * (x - d->mid[c]);
+            /* ~260 Hz low band for beat envelope; first-difference isolates >2 kHz breath turbulence. */
+            d->low[c] += 0.10f * (x - d->low[c]);
+            d->bass[c] += 0.10f * (d->low[c] - d->bass[c]);
             float h = x - d->mid[c];
+            d->mid[c] = x;
             power[c] += x * x;
             bass[c] += d->bass[c] * d->bass[c];
             high[c] += h * h;
@@ -38,9 +38,14 @@ audio_mic_state_t mic_analyze(mic_analysis_t *d, const int16_t *pcm, int frames)
     float pan = above > 0.08f ? (right - left) * 2.4f / (left + right) : 0;
     s->pan += 0.2f * (fminf(1, fmaxf(-1, pan)) - s->pan);
 
-    bool wind = rms > fmaxf(150, d->floor_rms * 2.2f) &&
-                low > rms * 0.46f && hiss > fminf(100, fmaxf(12, rms * 0.055f));
-    /* Accumulate in sample time, not display frames. Allow brief gaps in a breath. */
-    s->blow = unit(s->blow + frames * (wind ? 1.0f / 4000 : -1.0f / 5600));
+    /*
+     * First-difference hiss/rms cleanly separates unvoiced breath turbulence
+     * (both direct buffeting ~0.30 and airy breath hiss ~1.0-1.4, surviving the
+     * ES7210 hardware HPF) from voiced tonal speech (~0.10-0.14).
+     */
+    bool wind = rms > fmaxf(140.0f, d->floor_rms * 2.2f) &&
+                hiss > rms * 0.24f && hiss > 36.0f;
+    /* ~210 ms of sustained breath reaches 1.0 (extinguishes at 0.70 ~150 ms). */
+    s->blow = unit(s->blow + frames * (wind ? 1.0f / 3400.0f : -1.0f / 5200.0f));
     return *s;
 }

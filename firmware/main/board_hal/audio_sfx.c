@@ -49,8 +49,8 @@ static bool es7210_setup_16k(void) {
         { 0x21, 0x2A }, { 0x20, 0x0A },
         { 0x11, 0x60 }, /* SDP: I2S 16-bit */
         { 0x12, 0x00 }, /* Normal stereo (MIC1/MIC2) */
-        { 0x40, 0x43 }, /* 3.3 V analog supply, VMID */
-        { 0x41, 0x70 }, /* MIC12 bias */
+        { 0x40, 0xC3 }, /* 3.3 V analog supply + fast VMID */
+        { 0x41, 0x77 }, /* MIC12 bias 2.87 V */
         { 0x43, 0x1A }, { 0x44, 0x1A }, /* MIC1/2 PGA +30 dB */
         { 0x47, 0x08 }, /* MIC1 power on */
         { 0x48, 0x08 }, /* MIC2 power on */
