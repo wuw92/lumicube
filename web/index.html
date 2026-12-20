@@ -230,8 +230,8 @@ canvas#prevCanvas{width:280px;height:280px;max-width:100%;background:#000;border
         <input type="range" id="cfgBri" min="20" max="255" value="224" oninput="document.getElementById('lblBri').textContent=Math.round(this.value*100/255)+'%'">
       </div>
       <div class="row">
-        <div><strong>自动轮播</strong><div class="sub">按顺序自动切换已启用片源</div></div>
-        <label class="switch"><input type="checkbox" id="cfgCarEn"><span class="slider"></span></label>
+        <div><strong>自动轮播（默认关闭）</strong><div class="sub" id="carHint">推荐单段循环。短按 BOOT、轻敲底座或点选片源即可换片。</div></div>
+        <label class="switch"><input type="checkbox" id="cfgCarEn" aria-label="自动轮播" aria-describedby="carHint"><span class="slider"></span></label>
       </div>
       <div class="field" style="margin-top:10px">
         <label>轮播间隔 (秒)</label>
@@ -366,7 +366,7 @@ function renderClips(list){
         <div class="clip-meta">${fmtKB(c.size)} · ${c.width}×${c.height} · ${c.fps}fps · ${dur}${c.title?' · '+escHtml(c.title):''}</div>
       </div>
       <div class="clip-acts">
-        <button class="btn-sm ${c.enabled?'btn-ok':''}" onclick="toggleClip('${esc(c.name)}',${!c.enabled})">${c.enabled?'轮播:开':'轮播:关'}</button>
+        <button class="btn-sm ${c.enabled?'btn-ok':''}" onclick="toggleClip('${esc(c.name)}',${!c.enabled})">${c.enabled?'参与轮播':'跳过轮播'}</button>
         <button class="btn-sm" onclick="renameClip('${esc(c.name)}')">重命名</button>
         <button class="btn-sm btn-dan" onclick="delClip('${esc(c.name)}')">删除</button>
       </div>`;

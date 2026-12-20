@@ -7,39 +7,66 @@
 static uint16_t fb[480 * 480];
 static flame_state_t flame;
 
-int main(void) {
+typedef enum {
+    ROOM, VOICE, CHATTER, SIBILANT, FAN, CLAP, PUFF, LIGHT_BREEZE, INTERRUPTED,
+    NOISY_ROOM, BUFFET, OPPOSITE_PHASE, STRONG_BLOW,
+} sound_t;
+
+/* One 16 ms stereo block at 16 kHz. The first 28 blocks span 448 ms. */
+static void check_sound(sound_t sound, bool extinguish) {
+    mic_analysis_t detector = MIC_ANALYSIS_INIT;
+    if (sound == NOISY_ROOM) detector.floor_rms = 200.0f;
+    flame_init(&flame);
     unsigned seed = 42;
-    for (int test = 0; test < 6; ++test) {
-        mic_analysis_t detector = MIC_ANALYSIS_INIT;
-        flame_init(&flame);
-        for (int k = 0; k < 36; ++k) {
-            int16_t pcm[512];
-            for (int i = 0; i < 512; ++i) {
-                seed = seed * 1664525u + 1013904223u;
-                float noise = (int)(seed >> 24) - 128;
-                float t = (k * 256 + i / 2) * (6.2831853f / 16000);
-                float wind_low  = 450 * sinf(150 * t) + noise;
-                float wind_hiss = noise * 6.0f; /* broadband breath turbulence past ES7210 HPF */
-                switch (test) {
-                    case 0: pcm[i] = (int16_t)noise; break;
-                    case 1: pcm[i] = (int16_t)(1200 * sinf(180 * t) + 600 * sinf(540 * t) + noise * 0.5f); break;
-                    case 2: pcm[i] = k < 3 ? (int16_t)(10 * wind_low) : 0; break;
-                    case 3: pcm[i] = k < 16 ? (int16_t)wind_low : 0; break;
-                    case 4: pcm[i] = k < 16 ? (int16_t)((i & 1) ? -wind_low : wind_low) : 0; break;
-                    default: pcm[i] = k < 16 ? (int16_t)wind_hiss : 0; break;
-                }
+    float prev = 0.0f;
+    for (int k = 0; k < 48; ++k) {
+        int16_t pcm[512];
+        for (int i = 0; i < 256; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            float noise = (int)(seed >> 24) - 128;
+            float t = (k * 256 + i) * (6.2831853f / 16000);
+            float voice = 1200 * sinf(180 * t) + 600 * sinf(540 * t) + noise * 0.5f;
+            float x = noise;
+            switch (sound) {
+                case ROOM: break;
+                case VOICE: x = voice; break;
+                case CHATTER:
+                    x = (0.32f + 0.2f * sinf(4 * t)) * voice + 220 * sinf(290 * t) + noise * 2.7f;
+                    break;
+                case SIBILANT: x = 9 * (noise - prev) + 90 * sinf(3700 * t); break;
+                case FAN: x = 940 * sinf(145 * t) + 340 * sinf(290 * t) + noise; break;
+                case CLAP: if (k < 3) x = noise * (120 - 40 * k); break;
+                case PUFF: if (k < 9) x = noise * 6; break;
+                case LIGHT_BREEZE: x = noise * 5; break;
+                case INTERRUPTED: if (k % 18 < 13) x = noise * 13; break;
+                case NOISY_ROOM: x = noise * 9; break;
+                case BUFFET:
+                case OPPOSITE_PHASE: if (k < 28) x = 950 * sinf(150 * t) + noise * 2.6f; break;
+                case STRONG_BLOW: if (k < 28) x = noise * 13; break;
             }
-            audio_mic_state_t state = mic_analyze(&detector, pcm, 256);
-            if (k == 15 && test >= 3) assert(state.blow > 0.7f);
-            if (k % 3 == 2) {
-                flame_input_t in = { .mic_blow = state.blow, .mic_energy = state.energy };
-                flame_step_and_render(&flame, fb, 0.048f, k * 0.016f, &in);
-            }
+            prev = noise;
+            pcm[2 * i] = (int16_t)x;
+            pcm[2 * i + 1] = (int16_t)(sound == OPPOSITE_PHASE ? -x : x);
         }
-        assert((flame.mode == FLAME_STATE_EXTINGUISHED) == (test >= 3));
-        flame_input_t tap = { .tap_trigger = true };
-        flame_step_and_render(&flame, fb, 0.05f, 0.6f, &tap);
-        assert(flame.mode == FLAME_STATE_BURNING);
+        audio_mic_state_t state = mic_analyze(&detector, pcm, 256);
+        if (!extinguish || k < 23) assert(state.blow < 0.70f);
+        if (k % 3 == 2) {
+            flame_input_t in = { .mic_blow = state.blow, .mic_energy = state.energy };
+            flame_step_and_render(&flame, fb, 0.048f, k * 0.016f, &in);
+            if (sound == LIGHT_BREEZE && k == 20) assert(flame.wind_x > 0.3f);
+            if (k >= 26) assert((flame.mode == FLAME_STATE_EXTINGUISHED) == extinguish);
+        }
     }
-    puts("PASS: noise, voiced speech, clap, low-band buffet, out-of-phase wind, broadband breath hiss, tap ignite");
+    flame_input_t tap = { .tap_trigger = true };
+    flame_step_and_render(&flame, fb, 0.05f, 0.8f, &tap);
+    assert(flame.mode == FLAME_STATE_BURNING);
+}
+
+int main(void) {
+    for (sound_t sound = ROOM; sound <= NOISY_ROOM; ++sound) check_sound(sound, false);
+    check_sound(BUFFET, true);
+    check_sound(OPPOSITE_PHASE, true);
+    check_sound(STRONG_BLOW, true);
+    puts("PASS: room, speech, chatter, sibilants, fan, clap, puff, breeze, gaps, elevated floor, "
+         "sustained buffet, opposite phase, broadband blow, tap ignite");
 }

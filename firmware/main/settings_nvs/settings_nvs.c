@@ -11,7 +11,7 @@ static void set_defaults(lumi_settings_t *s) {
     memset(s, 0, sizeof(*s));
     s->prism_mode          = PRISM_MODE_KEY_SIDE;
     s->brightness          = 224;
-    s->carousel_enabled    = true;
+    s->carousel_enabled    = false;
     s->carousel_interval_s = 60;
     s->tap_enabled         = true;
     s->tap_sensitivity     = 1;

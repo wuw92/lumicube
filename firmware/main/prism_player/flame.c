@@ -1,369 +1,299 @@
-/*
- * LumiCube V5 — Sealed Floating Flame ("被封印的微火")
- *
- * Dual-channel fluid advection + curl turbulence simulation (heat + smoke)
- * bilinearly upscaled on a pure #000000 NPBS prism background.
- * No wick, no candle: pure floating fire that bends & blows out into curling silver-blue
- * smoke when you blow on the prism, and re-ignites with golden flint sparks on a desk tap.
- */
+/* LumiCube — 被封印的微火. Three fuel jets in a shared, rising vortex field. */
 #include "flame.h"
 #include "gfx.h"
 #include <math.h>
 #include <string.h>
 
-static uint32_t s_frng = 0x9E3779B9u;
-static float frand_f(void) {
-    s_frng = s_frng * 1664525u + 1013904223u;
-    return (float)((s_frng >> 8) & 0xFFFFu) / 65535.0f;
+enum {
+    W = FLAME_GRID_W, H = FLAME_GRID_H, ROOT = 72,
+    OX = (PANEL_WIDTH - W * 4) / 2, OY = (PANEL_HEIGHT - H * 4) / 2,
+    CX = PANEL_WIDTH / 2, CY = OY + ROOT * 4,
+};
+
+static inline float unit(float v) {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-static void build_palettes(flame_state_t *st) {
-    for (int i = 0; i < 256; i++) {
-        /* Hard black-crush below 24 so NPBS prism stays pure invisible glass */
-        if (i < 24) {
-            st->lut[0][i] = 0;
-            st->lut[1][i] = 0;
-            st->lut[2][i] = 0;
-            continue;
+/* Angles in turns. Interpolate so slow movement stays smooth at the tips. */
+static float wave(const flame_state_t *st, float turns) {
+    float f = turns * 256;
+    int i = (int)f;
+    if (f < i) --i;
+    float a = st->wave[i & 255];
+    return a + (st->wave[(i + 1) & 255] - a) * (f - i);
+}
+
+static void build_tables(flame_state_t *st) {
+    static const uint8_t colors[4][9][3] = {
+        {{0,0,0}, {81,4,0}, {206,25,0}, {255,67,2}, {255,124,8},
+         {255,177,20}, {255,215,70}, {255,240,147}, {255,255,237}},
+        {{0,0,0}, {6,8,79}, {17,40,202}, {0,101,255}, {0,175,255},
+         {10,225,255}, {61,253,255}, {156,255,255}, {242,255,255}},
+        {{0,0,0}, {36,3,77}, {105,15,204}, {169,39,255}, {213,65,255},
+         {244,105,255}, {255,161,249}, {255,213,245}, {255,245,255}},
+        {{0,0,0}, {14,22,43}, {35,54,82}, {58,83,116}, {82,114,149},
+         {109,146,183}, {148,184,218}, {185,215,246}, {222,243,255}},
+    };
+    for (int i = 0; i < 256; ++i) {
+        st->wave[i] = sinf(i * (6.2831853f / 256));
+        for (int p = 0; p < 4; ++p) {
+            const uint8_t *a = colors[p][i >> 5], *b = colors[p][(i >> 5) + 1];
+            int u = i & 31;
+            st->lut[p][i] = gfx_rgb565((a[0] * (32 - u) + b[0] * u) >> 5,
+                                       (a[1] * (32 - u) + b[1] * u) >> 5,
+                                       (a[2] * (32 - u) + b[2] * u) >> 5);
         }
-        float t = (float)(i - 24) / 231.0f; /* 0..1 */
-
-        /* 0: Amber Real Fire (crimson -> molten orange -> incandescent white-gold) */
-        float r0 = fminf(1.0f, powf(t, 0.55f) * 1.45f);
-        float g0 = fminf(1.0f, powf(fmaxf(0.0f, t - 0.14f) / 0.86f, 1.35f) * 1.25f);
-        float b0 = fminf(1.0f, powf(fmaxf(0.0f, t - 0.58f) / 0.42f, 1.9f) * 1.05f);
-        st->lut[0][i] = gfx_rgb565((uint8_t)(r0 * 255), (uint8_t)(g0 * 255), (uint8_t)(b0 * 255));
-
-        /* 1: Spirit Cyan (abyssal indigo -> electric teal -> incandescent ice-white) */
-        float r1 = fminf(1.0f, powf(fmaxf(0.0f, t - 0.46f) / 0.54f, 1.55f) * 1.05f);
-        float g1 = fminf(1.0f, powf(fmaxf(0.0f, t - 0.08f) / 0.92f, 1.05f) * 1.22f);
-        float b1 = fminf(1.0f, powf(t, 0.52f) * 1.40f);
-        st->lut[1][i] = gfx_rgb565((uint8_t)(r1 * 255), (uint8_t)(g1 * 255), (uint8_t)(b1 * 255));
-
-        /* 2: Amethyst Flame (deep plum -> vivid orchid-violet -> rose-white) */
-        float r2 = fminf(1.0f, powf(t, 0.62f) * 1.32f);
-        float g2 = fminf(1.0f, powf(fmaxf(0.0f, t - 0.45f) / 0.55f, 1.5f) * 1.05f);
-        float b2 = fminf(1.0f, powf(t, 0.50f) * 1.45f);
-        st->lut[2][i] = gfx_rgb565((uint8_t)(r2 * 255), (uint8_t)(g2 * 255), (uint8_t)(b2 * 255));
     }
 }
 
 void flame_init(flame_state_t *st) {
     if (!st) return;
     memset(st, 0, sizeof(*st));
-    build_palettes(st);
+    build_tables(st);
+    for (int i = 0; i < FLAME_NUM_SPARK; ++i) {
+        st->sp[i].height = (float)i / FLAME_NUM_SPARK;
+        st->sp[i].phase = i * 0.382f;
+    }
     st->mode = FLAME_STATE_BURNING;
-    st->ember_glow = 1.0f;
+    st->ember_glow = 1;
     st->initialized = true;
 }
 
 void flame_ignite(flame_state_t *st) {
     if (!st) return;
     st->mode = FLAME_STATE_BURNING;
-    st->ignite_flash = 1.0f;
-    st->ember_glow = 1.0f;
-
-    /* Burst 20 bright flint sparks from floating core */
-    for (int i = 0; i < 20; i++) {
-        flame_spark_t *sp = &st->sp[i];
-        float a = frand_f() * 6.2831853f;
-        float spd = 55.0f + frand_f() * 145.0f;
-        sp->x = 240.0f + (frand_f() - 0.5f) * 14.0f;
-        sp->y = 318.0f + (frand_f() - 0.5f) * 14.0f;
-        sp->vx = cosf(a) * spd;
-        sp->vy = sinf(a) * spd - 45.0f;
-        sp->max_life = 0.55f + frand_f() * 0.75f;
-        sp->life = sp->max_life;
-        sp->size = 1.6f + frand_f() * 1.8f;
-        sp->is_flint = true;
-    }
-
-    /* Seed immediate spherical fuel bloom */
-    const int cx = FLAME_GRID_W / 2, cy = 72;
-    for (int y = cy - 11; y <= cy + 10; y++) {
-        for (int x = cx - 11; x <= cx + 11; x++) {
-            if (x < 1 || x >= FLAME_GRID_W - 1 || y < 1 || y >= FLAME_GRID_H - 1) continue;
-            float d = sqrtf((float)((x - cx) * (x - cx) + (y - cy) * (y - cy)));
-            if (d < 10.5f) {
-                st->heat[y * FLAME_GRID_W + x] = fmaxf(st->heat[y * FLAME_GRID_W + x], (1.0f - d / 10.5f) * 1.35f);
-            }
-        }
+    st->ignite_flash = st->ember_glow = 1;
+    memset(st->density[st->active], 0, sizeof(st->density[0]));
+    for (int i = 0; i < FLAME_NUM_SPARK; ++i) {
+        st->sp[i].height = 0;
+        st->sp[i].drift = 0;
     }
 }
 
 void flame_extinguish(flame_state_t *st) {
     if (!st || st->mode == FLAME_STATE_EXTINGUISHED) return;
     st->mode = FLAME_STATE_EXTINGUISHED;
-    st->ember_glow = 1.0f;
-    /* Convert living flame heat directly into curling smoke plume */
-    const int n = FLAME_GRID_W * FLAME_GRID_H;
-    for (int i = 0; i < n; i++) {
-        st->smoke[i] = fminf(1.2f, st->smoke[i] + st->heat[i] * 0.85f);
-        st->heat[i] *= 0.20f;
-    }
-    /* Scatter blown sparks sideways */
-    float dir = (st->wind_x >= 0.0f) ? 1.0f : -1.0f;
-    for (int i = 0; i < 14; i++) {
-        flame_spark_t *sp = &st->sp[i];
-        sp->x = 240.0f + (frand_f() - 0.5f) * 28.0f;
-        sp->y = 300.0f - frand_f() * 60.0f;
-        sp->vx = dir * (90.0f + frand_f() * 140.0f);
-        sp->vy = -30.0f - frand_f() * 80.0f;
-        sp->max_life = 0.45f + frand_f() * 0.65f;
-        sp->life = sp->max_life;
-        sp->size = 1.3f + frand_f() * 1.5f;
-        sp->is_flint = false;
+    st->ember_glow = 1;
+    st->ignite_flash = 0;
+    /* The existing heat field now advects as smoke; wind carries its embers away. */
+}
+
+static inline float sample(const float *field, float x, float y) {
+    if (x < 0) x = 0;
+    if (x > W - 2) x = W - 2;
+    if (y > H - 2) y = H - 2;
+    int ix = (int)x, iy = (int)y;
+    const float *p = field + iy * W + ix;
+    float a = p[0] + (p[1] - p[0]) * (x - ix);
+    float b = p[W] + (p[W + 1] - p[W]) * (x - ix);
+    return a + (b - a) * (y - iy);
+}
+
+/* Feed a narrow cross-section, with a brighter edge on the inside of each curl. */
+static void jet(float *row, float center, float width, float fuel, float skew) {
+    if (width < 0.3f || fuel <= 0) return;
+    int left = (int)(center - width) + 1, right = (int)(center + width);
+    if (left < 1) left = 1;
+    if (right > W - 2) right = W - 2;
+    float inv = 1 / width;
+    for (int x = left; x <= right; ++x) {
+        float u = (x - center) * inv;
+        float v = (1 - u * u) * (1 + skew * u) * fuel;
+        if (v > row[x]) row[x] = v;
     }
 }
 
-static inline float sample_bilinear(const float *g, float fx, float fy) {
-    if (fx < 0.0f) fx = 0.0f; else if (fx > (float)(FLAME_GRID_W - 2)) fx = (float)(FLAME_GRID_W - 2);
-    if (fy < 0.0f) fy = 0.0f; else if (fy > (float)(FLAME_GRID_H - 2)) fy = (float)(FLAME_GRID_H - 2);
-    int x0 = (int)fx, y0 = (int)fy;
-    float tx = fx - (float)x0, ty = fy - (float)y0;
-    const float *r0 = g + y0 * FLAME_GRID_W + x0;
-    const float *r1 = r0 + FLAME_GRID_W;
-    float a = r0[0] + (r0[1] - r0[0]) * tx;
-    float b = r1[0] + (r1[1] - r1[0]) * tx;
-    return a + (b - a) * ty;
+static void advect(flame_state_t *st, float dt, float t) {
+    const float *src = st->density[st->active];
+    st->active ^= 1;
+    float *dst = st->density[st->active];
+    bool lit = st->mode == FLAME_STATE_BURNING;
+    float step = dt * 25;
+    float spin[W], counter[W], rise[W];
+    for (int x = 1; x < W - 1; ++x) {
+        spin[x] = wave(st, x * 0.034f + t * 0.53f);
+        counter[x] = wave(st, x * 0.061f - t * 0.72f);
+        rise[x] = (lit ? 1.75f : 1.05f) * step * (1 + 0.23f * spin[x] + 0.15f * counter[x]);
+    }
+    float growth = unit((1 - st->ignite_flash) * 1.55f);
+    float main_h = (56 + 5 * wave(st, t * 0.74f)) * growth;
+    float left_h = (36 + 9 * wave(st, t * 0.83f + 0.35f)) * growth;
+    float right_h = (41 + 10 * wave(st, t * 0.64f)) * growth;
+    float root_x = W * 0.5f + wave(st, t * 0.46f);
+    /* Flow only rises: rows below the lowest fuel injection stay empty. */
+    for (int y = 1; y <= ROOT + 6; ++y) {
+        float *row = dst + y * W;
+        float h = ROOT - y, u = unit(h * (1.0f / 60));
+        float a = wave(st, t * 0.77f - h * 0.023f);
+        float b = wave(st, t * 1.13f - h * 0.047f);
+        float c = wave(st, t * 0.48f - h * 0.028f + 0.19f);
+        float vx = st->wind_x * (0.62f + u);
+        float keep = 1 - (lit ? 0.19f : 0.135f) * step;
+        float curl = a * (0.65f + u * 1.45f), eddy = b * (0.47f + u);
+        for (int x = 1; x < W - 1; ++x) {
+            float dx = vx + curl * spin[x] - eddy * counter[x];
+            float v = sample(src, x - dx * step, y + rise[x]) * keep - 0.009f * step;
+            row[x] = v > 0 ? v : 0;
+        }
+
+        float center = root_x + st->wind_x * u * 15;
+        if (lit && h > -7) {
+            float base = h >= 0 ? 1 : 1 - h * h * (1.0f / 49);
+            float spread = (6 + 10 * unit(h * 0.057f) - 10 * u * u) * base;
+            float sway = (1.3f + 6 * u) * a + (0.6f + 2.6f * u) * b;
+            float core = unit((main_h - h) * 0.018f);
+            float left = unit((left_h - h) * 0.025f);
+            float right = unit((right_h - h) * 0.025f);
+            jet(row, center + sway, (1.3f + 7.8f * core + 1.4f * c) * base,
+                (0.30f + 0.85f * core) * base * unit(core * 9), 0.77f * c);
+            jet(row, center - spread + 3 * c + 2 * b + 2 * a, (1.1f + 5.7f * left) * base,
+                (0.31f + 0.39f * left) * base * unit(left * 7), 1.25f);
+            jet(row, center + spread - 3 * c + 3 * b + 2 * a, (1.2f + 6.2f * right) * base,
+                (0.37f + 0.36f * right) * base * unit(right * 7), -1.25f);
+        } else if (!lit && h >= 0) {
+            float plume = st->ember_glow * unit((1 - st->ember_glow) * 5.2f - u) * (1 - u);
+            float lift = unit(h * 0.12f);
+            center += (3 * lift + 9 * u) * c;
+            jet(row, center + (lift + 6 * u) * a, 2.3f + u, 1.65f * plume, b);
+            jet(row, center - (2 * lift + 9 * u) * b, 1.6f + u, 1.35f * plume, -c);
+            jet(row, center + (3 * lift + 10 * u) * b, 1.5f + u, 1.2f * plume, a);
+        }
+        /* Feather gusts which reach the simulation boundary. */
+        for (int i = 1; i < 8; ++i) {
+            row[i] *= i * 0.125f;
+            row[W - 1 - i] *= i * 0.125f;
+        }
+        if (y < 8) for (int x = 1; x < W - 1; ++x) row[x] *= y * 0.125f;
+    }
 }
 
-void flame_step_and_render(flame_state_t *st, uint16_t *fb,
-                           float dt_sec, float t_sec,
+/* Interpolate density before palette lookup; empty cells leave rear sparks intact. */
+static void draw_field(const flame_state_t *st, uint16_t *fb) {
+    const uint16_t *pal = st->lut[st->mode == FLAME_STATE_BURNING ? st->chem_id : 3];
+    const float *field = st->density[st->active];
+    for (int y = 0; y <= ROOT + 6; ++y) {
+        const float *p = field + y * W;
+        for (int x = 0; x < W - 1; ++x, ++p) {
+            if (p[0] + p[1] + p[W] + p[W + 1] < 0.025f) continue;
+            int a = (int)(p[0] * 240), b = (int)(p[1] * 240);
+            int da = (int)(p[W] * 240) - a, db = (int)(p[W + 1] * 240) - b;
+            uint16_t *row = fb + (OY + 4 * y) * PANEL_WIDTH + OX + 4 * x;
+            for (int j = 0; j < 4; ++j, row += PANEL_WIDTH) {
+                int l = a * 4 + da * j, delta = b * 4 + db * j - l;
+                for (int k = 0; k < 4; ++k) {
+                    int v = (l * 4 + delta * k) >> 4;
+                    if (v > 5) row[k] = pal[v > 255 ? 255 : v];
+                }
+            }
+        }
+    }
+}
+
+static void step_sparks(flame_state_t *st, float dt) {
+    bool lit = st->mode == FLAME_STATE_BURNING;
+    float gather = unit((st->ignite_flash - 0.60f) * 2.5f);
+    for (int i = 0; i < FLAME_NUM_SPARK; ++i) {
+        flame_spark_t *p = &st->sp[i];
+        float speed = 0.30f + 0.048f * (i % 5);
+        if (gather == 0) p->height += dt * speed * (lit ? 1 : 0.64f);
+        bool reset = p->height >= 1;
+        if (reset) p->height -= 1;
+        float h = p->height;
+        p->phase += dt * (0.42f + speed + st->wind_x * 0.09f);
+        if (p->phase >= 1) p->phase -= 1;
+        p->drift += (st->wind_x * (24 + 38 * h) - p->drift) * dt * (lit ? 6 : 3);
+        float z = wave(st, p->phase);
+        float perspective = 1 + 0.18f * z;
+        float radius = (52 + 6 * (i % 7) + 19 * h) * perspective;
+        float x = CX + p->drift + radius * wave(st, p->phase + 0.25f);
+        float y = CY + 9 - 310 * h + z * radius * 0.21f;
+        if (st->ignite_flash > 0) {
+            float scale = gather > 0 ? gather * 1.7f : 1 - st->ignite_flash / 0.60f;
+            x = CX + (x - CX) * scale;
+            y = CY + (y - CY) * scale + gather * (z * 87 - 60);
+        }
+        float trail = (reset || p->x == 0 || st->ignite_flash > 0.86f) ? 0 : 0.017f / dt;
+        p->trail_x = x + (p->x - x) * trail;
+        p->trail_y = y + (p->y - y) * trail;
+        p->x = x;
+        p->y = y;
+        p->z = z;
+    }
+}
+
+static void draw_sparks(const flame_state_t *st, uint16_t *fb, bool front) {
+    bool ash = st->mode == FLAME_STATE_EXTINGUISHED;
+    bool gold = st->ignite_flash > 0 || st->chem_id == 0;
+    int r = !gold && st->chem_id == 1 ? 60 : 255;
+    int g = gold ? 155 : st->chem_id == 1 ? 224 : 93;
+    int b = gold ? 34 : 255;
+    for (int i = 0; i < FLAME_NUM_SPARK; ++i) {
+        const flame_spark_t *p = &st->sp[i];
+        if ((p->z >= 0) != front) continue;
+        float fade = unit(p->height * 9) * unit((1 - p->height) * 5);
+        if (st->ignite_flash > 0.5f) fade = 1;
+        /* A sustained sideways gust can sweep the whole orbit outside the prism. */
+        float reach = fmaxf(fabsf(p->x - CX), fabsf(p->trail_x - CX));
+        fade *= unit((CX - 12 - reach) * (1.0f / 40));
+        float glow = (0.75f + p->z * 0.3f) * fade * (ash ? st->ember_glow : 1);
+        float size = (1.35f + 0.40f * (i % 4)) * (1 + p->z * 0.23f);
+        gfx_add_circle_aa(fb, p->x, p->y, size * 2.2f, r, g, b, 0.55f * glow);
+        if (front || st->ignite_flash > 0 || fabsf(st->wind_x) > 0.7f)
+            gfx_add_line_aa(fb, p->x, p->y, p->trail_x, p->trail_y, size * 0.31f, r, g, b, glow);
+        gfx_add_circle_aa(fb, p->x, p->y, size, 255, 244, 212, glow);
+    }
+}
+
+static void draw_cradle(uint16_t *fb, float intensity) {
+    for (int x = -53; x <= 53; ++x) {
+        float u = x * (1.0f / 53);
+        float arc = CY + 27 - u * u * (12 + 26 * u * u);
+        float power = (1 - u * u) * intensity;
+        for (int y = (int)arc - 10; y <= (int)arc + 10; ++y) {
+            float d = y - arc;
+            float halo = unit(1 - d * d * 0.01f) * power;
+            float rim = unit(1 - d * d * 0.29f) * power;
+            gfx_add_px(fb, CX + x, y, 57 * halo + 24 * rim, 61 * halo + 125 * rim,
+                       164 * halo + 91 * rim);
+        }
+    }
+    gfx_add_circle_aa(fb, CX, CY, 12, 255, 179, 55, 0.52f * intensity);
+}
+
+void flame_step_and_render(flame_state_t *st, uint16_t *fb, float dt, float t,
                            const flame_input_t *in) {
     if (!st || !fb || !in) return;
     if (!st->initialized) flame_init(st);
-    if (dt_sec < 0.005f) dt_sec = 0.005f;
-    if (dt_sec > 0.07f)  dt_sec = 0.07f;
-
+    dt = fminf(0.07f, fmaxf(0.005f, dt));
     st->chem_id = in->chem_id % 3;
-
-    /* Blow-out & tap-ignite state transitions */
-    float blow = in->mic_blow;
-    if (blow < 0.0f) blow = 0.0f; else if (blow > 1.0f) blow = 1.0f;
-
+    float blow = unit(in->mic_blow);
     if (st->mode == FLAME_STATE_BURNING) {
-        /* mic_blow already measures sustained wind in sample time. */
         if (blow >= 0.70f) flame_extinguish(st);
     } else {
-        st->ember_glow *= expf(-0.32f * dt_sec);
-        if (in->tap_trigger) {
-            flame_ignite(st);
-        }
+        st->ember_glow *= 1 - dt * 0.34f;
+        if (in->tap_trigger) flame_ignite(st);
     }
-    st->ignite_flash *= expf(-5.5f * dt_sec);
+    st->ignite_flash = unit(st->ignite_flash - dt * 1.65f);
+    float wind = blow * (in->mic_pan < -0.12f ? -3.1f : 3.1f);
+    wind += wave(st, t * 0.31f) * 0.15f + in->mic_energy * 0.35f * wave(st, t * 1.2f);
+    st->wind_x += (wind - st->wind_x) * dt * 9;
 
-    /* Smoothed wind force */
-    float wind_dir = (fabsf(in->mic_pan) > 0.12f) ? ((in->mic_pan > 0.0f) ? 1.0f : -1.0f) : 1.0f;
-    float target_wind = blow * 2.85f * wind_dir + sinf(t_sec * 1.9f) * 0.16f + in->mic_energy * 0.35f * sinf(t_sec * 7.5f);
-    st->wind_x += (target_wind - st->wind_x) * fminf(1.0f, dt_sec * 9.0f);
-
-    /* 1. Inject floating fuel (burning) OR dying ember wisp (extinguished) */
-    const float fcx = (float)(FLAME_GRID_W / 2) + sinf(t_sec * 3.1f) * 1.1f;
-    const float fcy = 72.0f;
-
-    if (st->mode == FLAME_STATE_BURNING) {
-        float breath = 1.15f + 0.11f * sinf(t_sec * 4.8f) + 0.07f * sinf(t_sec * 10.9f) + st->ignite_flash * 0.55f;
-        /* Smooth, lush teardrop belly floating in crystal glass */
-        float rad_x = 11.8f * (1.0f - blow * 0.20f);
-        float rad_y = 11.2f * (1.0f - blow * 0.16f);
-        int x_min = (int)(fcx - rad_x - 2.0f), x_max = (int)(fcx + rad_x + 2.0f);
-        for (int y = 58; y <= 86; y++) {
-            float dy = ((float)y - fcy) / rad_y;
-            for (int x = x_min; x <= x_max; x++) {
-                if (x < 2 || x >= FLAME_GRID_W - 2) continue;
-                float dx = ((float)x - fcx) / rad_x;
-                float d2 = dx * dx + dy * dy;
-                if (d2 < 1.0f) {
-                    float fuel = (1.0f - d2) * (1.0f - 0.15f * d2) * breath;
-                    float *cell = &st->heat[y * FLAME_GRID_W + x];
-                    if (fuel > *cell) *cell = fuel;
-                }
-            }
-        }
-    } else if (st->ember_glow > 0.03f) {
-        /* Lush sinuous curling smoke ribbon rising from dying floating ember */
-        float ex = fcx + sinf(t_sec * 2.6f) * 2.0f;
-        float ey = fcy - 1.5f;
-        for (int dy = -4; dy <= 4; dy++) {
-            for (int dx = -4; dx <= 4; dx++) {
-                float d2 = (float)(dx * dx + dy * dy);
-                if (d2 < 16.0f) {
-                    int gx = (int)ex + dx, gy = (int)ey + dy;
-                    if (gx > 1 && gx < FLAME_GRID_W - 2 && gy > 1 && gy < FLAME_GRID_H - 2) {
-                        int idx = gy * FLAME_GRID_W + gx;
-                        float s_in = (1.0f - d2 * 0.0625f) * fminf(1.1f, st->ember_glow * 1.25f);
-                        if (s_in > st->smoke[idx]) st->smoke[idx] = s_in;
-                    }
-                }
-            }
-        }
-    }
-
-    /* 2. Precompute 1D trig tables once per frame (180 trig calls instead of 60,000!) */
-    float sin_hy[FLAME_GRID_H], sin_hy2[FLAME_GRID_H], sin_sy[FLAME_GRID_H];
-    float cos_hx[FLAME_GRID_W], cos_sx[FLAME_GRID_W];
-    for (int y = 0; y < FLAME_GRID_H; y++) {
-        float yf = (float)y;
-        sin_hy[y]  = sinf(yf * 0.175f - t_sec * 6.2f);
-        sin_hy2[y] = sinf(yf * 0.32f  - t_sec * 10.4f);
-        sin_sy[y]  = sinf(yf * 0.135f - t_sec * 2.9f);
-    }
-    for (int x = 0; x < FLAME_GRID_W; x++) {
-        float xf = (float)x;
-        cos_hx[x] = cosf(xf * 0.145f + t_sec * 2.8f);
-        cos_sx[x] = cosf(xf * 0.14f  - t_sec * 4.8f);
-    }
-
-    /* Advect heat & smoke upward with ZERO trig calls inside the 2D loop */
-    float step_scale = dt_sec * 25.0f;
-    for (int y = 1; y < FLAME_GRID_H - 1; y++) {
-        float yf = (float)y;
-        float height_frac = (fcy > yf) ? ((fcy - yf) * 0.0147f) : 0.0f;
-        float shy = sin_hy[y] * (0.95f + height_frac * 1.65f);
-        float shy2 = sin_hy2[y] * 0.55f;
-        float ssy = sin_sy[y] * (1.45f + height_frac * 2.25f);
-        float y_feather = (y < 8) ? ((float)y * 0.125f) : 1.0f;
-        float cool = (st->mode == FLAME_STATE_BURNING)
-                   ? (0.028f + 0.030f * height_frac + blow * 0.020f)
-                   : 0.13f;
-        float h_keep = 1.0f - cool * step_scale;
-        float s_keep = 1.0f - (0.014f + 0.016f * height_frac) * step_scale;
-        float wind_h = st->wind_x * (0.38f + height_frac * 1.15f);
-        float wind_s = st->wind_x * 0.68f;
-        float svy = (1.15f + height_frac * 0.50f) * step_scale;
-
-        for (int x = 1; x < FLAME_GRID_W - 1; x++) {
-            float xf = (float)x;
-            int idx = y * FLAME_GRID_W + x;
-
-            float curl = shy * cos_hx[x] + shy2 * cos_sx[x];
-            float pinch = (xf - fcx) * (0.018f + 0.024f * height_frac);
-
-            float h_cur = st->heat[idx];
-            float vx = (curl + wind_h - pinch) * step_scale;
-            float vy = (1.30f + h_cur * 1.15f + height_frac * 0.52f) * step_scale;
-            float h_new = sample_bilinear(st->heat, xf - vx, yf + vy) * h_keep - 0.005f * step_scale;
-            if (h_new < 0.0f) h_new = 0.0f; else if (h_new > 1.45f) h_new = 1.45f;
-
-            float svx = (ssy + cos_sx[x] * 0.65f + wind_s) * step_scale;
-            float s_new = sample_bilinear(st->smoke, xf - svx, yf + svy) * s_keep - 0.0012f * step_scale;
-            if (s_new < 0.0f) s_new = 0.0f;
-
-            /* Soft boundary feather so smoke/fire NEVER clips */
-            float xf_m = y_feather;
-            if (x < 8) xf_m *= (float)x * 0.125f;
-            else if (x > FLAME_GRID_W - 9) xf_m *= (float)(FLAME_GRID_W - 1 - x) * 0.125f;
-            st->heat_tmp[idx] = h_new * xf_m;
-            st->smoke_tmp[idx] = s_new * xf_m;
-        }
-    }
-    memcpy(st->heat, st->heat_tmp, sizeof(st->heat));
-    memcpy(st->smoke, st->smoke_tmp, sizeof(st->smoke));
-
-    /* 3. Render pure-black NPBS hologram via fast 4x bilinear upscale (84x96 -> 336x384) */
+    advect(st, dt, t);
+    step_sparks(st, dt);
     gfx_clear(fb);
-
-    const int ox = (PANEL_WIDTH  - FLAME_GRID_W * 4) / 2; /* 72 */
-    const int oy = (PANEL_HEIGHT - FLAME_GRID_H * 4) / 2; /* 48 */
-    const uint16_t *pal = st->lut[st->chem_id];
-
-    for (int gy = 0; gy < FLAME_GRID_H - 1; gy++) {
-        const float *hr0 = st->heat  + gy * FLAME_GRID_W;
-        const float *hr1 = hr0 + FLAME_GRID_W;
-        const float *sr0 = st->smoke + gy * FLAME_GRID_W;
-        const float *sr1 = sr0 + FLAME_GRID_W;
-
-        for (int gx = 0; gx < FLAME_GRID_W - 1; gx++) {
-            float h00 = hr0[gx], h10 = hr0[gx + 1], h01 = hr1[gx], h11 = hr1[gx + 1];
-            float s00 = sr0[gx], s10 = sr0[gx + 1], s01 = sr1[gx], s11 = sr1[gx + 1];
-            if (h00 + h10 + h01 + h11 < 0.05f && s00 + s10 + s01 + s11 < 0.05f) continue;
-
-            int base_y = oy + (gy << 2);
-            int base_x = ox + (gx << 2);
-            for (int sy = 0; sy < 4; sy++) {
-                float ty = (float)sy * 0.25f;
-                float ha = h00 + (h01 - h00) * ty;
-                float hb = h10 + (h11 - h10) * ty;
-                float sa = s00 + (s01 - s00) * ty;
-                float sb = s10 + (s11 - s10) * ty;
-                uint16_t *row = fb + (size_t)(base_y + sy) * PANEL_WIDTH + base_x;
-                for (int sx = 0; sx < 4; sx++) {
-                    float tx = (float)sx * 0.25f;
-                    float h = ha + (hb - ha) * tx;
-                    float sm = sa + (sb - sa) * tx;
-
-                    int hi = (int)(h * 225.0f);
-                    if (hi > 255) hi = 255;
-                    uint16_t col = (hi >= 24) ? pal[hi] : 0;
-
-                    if (sm > 0.05f) {
-                        float si = (sm - 0.05f) * 1.25f;
-                        if (si > 1.0f) si = 1.0f;
-                        uint8_t sr = (uint8_t)(si * 155.0f);
-                        uint8_t sg = (uint8_t)(si * 185.0f);
-                        uint8_t sb8 = (uint8_t)(si * 225.0f);
-                        if (col == 0) {
-                            col = gfx_rgb565(sr, sg, sb8);
-                        } else {
-                            row[sx] = col;
-                            gfx_add_px(fb, base_x + sx, base_y + sy, sr >> 1, sg >> 1, sb8 >> 1);
-                            continue;
-                        }
-                    }
-                    if (col) row[sx] = col;
-                }
-            }
+    draw_sparks(st, fb, false);
+    draw_field(st, fb);
+    if (st->mode == FLAME_STATE_BURNING) {
+        draw_cradle(fb, 1 - 0.5f * blow);
+        if (st->ignite_flash > 0) {
+            float flash = unit(1 - fabsf(st->ignite_flash - 0.60f) * 2.2f);
+            gfx_add_circle_aa(fb, CX, CY, 84 * flash, 255, 174, 50, flash * 0.8f);
+            gfx_add_circle_aa(fb, CX, CY, 40 * flash, 255, 248, 213, flash);
         }
+    } else {
+        float eg = fmaxf(st->ember_glow, 0.10f + 0.06f * wave(st, t * 0.35f));
+        gfx_add_circle_aa(fb, CX, CY, 15, 255, 71, 9, eg);
+        gfx_add_circle_aa(fb, CX, CY, 5, 255, 211, 115, eg);
     }
-
-    /* 4. Subtle cobalt-blue oxidation veil at floating base (Amber Fire only) */
-    float scr_cx = (float)ox + fcx * 4.0f;
-    float scr_cy = (float)oy + fcy * 4.0f;
-    if (st->mode == FLAME_STATE_BURNING && st->chem_id == 0) {
-        gfx_add_circle_aa(fb, scr_cx, scr_cy + 16.0f, 22.0f, 24, 95, 255, 0.36f * (1.0f - blow * 0.5f));
-    }
-
-    /* 5. Dying / waiting floating ember pinpoint when extinguished */
-    if (st->mode == FLAME_STATE_EXTINGUISHED) {
-        float pulse = 0.08f + 0.05f * sinf(t_sec * 2.2f);
-        float eg = fmaxf(st->ember_glow, pulse);
-        gfx_add_circle_aa(fb, scr_cx, scr_cy, 11.0f * (0.5f + 0.5f * eg), 255, 85, 18, eg * 0.65f);
-        gfx_add_circle_aa(fb, scr_cx, scr_cy, 3.8f, 255, 210, 120, eg * 0.95f);
-    }
-
-    /* 6. Ignition flash bloom */
-    if (st->ignite_flash > 0.02f) {
-        gfx_add_circle_aa(fb, scr_cx, scr_cy - 8.0f, 75.0f * st->ignite_flash, 255, 215, 130, st->ignite_flash * 0.65f);
-    }
-
-    /* 7. Rising embers & flint sparks (emitted gracefully near upper flame tips) */
-    for (int i = 0; i < FLAME_NUM_SPARK; i++) {
-        flame_spark_t *sp = &st->sp[i];
-        sp->life -= dt_sec;
-        if (sp->life <= 0.0f) {
-            if (st->mode == FLAME_STATE_BURNING && frand_f() < (0.08f + blow * 0.25f)) {
-                sp->x = scr_cx + st->wind_x * 16.0f + (frand_f() - 0.5f) * 44.0f;
-                sp->y = scr_cy - 65.0f - frand_f() * 65.0f;
-                sp->vx = st->wind_x * 55.0f + (frand_f() - 0.5f) * 34.0f;
-                sp->vy = -50.0f - frand_f() * 75.0f;
-                sp->max_life = 0.70f + frand_f() * 1.15f;
-                sp->life = sp->max_life;
-                sp->size = 1.4f + frand_f() * 1.5f;
-                sp->is_flint = false;
-            }
-            continue;
-        }
-        sp->vx += (st->wind_x * 38.0f + sinf(t_sec * 5.0f + (float)i) * 28.0f) * dt_sec;
-        sp->vy += (sp->is_flint ? 85.0f : -16.0f) * dt_sec;
-        sp->x += sp->vx * dt_sec;
-        sp->y += sp->vy * dt_sec;
-
-        float lf = sp->life / sp->max_life;
-        uint8_t sr = (st->chem_id == 1) ? 120 : 255;
-        uint8_t sg = (st->chem_id == 2) ? 150 : (st->chem_id == 1 ? 245 : 205);
-        uint8_t sb = (st->chem_id == 0) ? 85  : 255;
-        gfx_add_circle_aa(fb, sp->x, sp->y, sp->size * 2.4f, sr, sg, sb, lf * 0.45f);
-        gfx_add_circle_aa(fb, sp->x, sp->y, sp->size * 0.95f, 255, 250, 235, lf * 0.92f);
-    }
+    draw_sparks(st, fb, true);
 }

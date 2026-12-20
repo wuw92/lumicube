@@ -38,14 +38,13 @@ audio_mic_state_t mic_analyze(mic_analysis_t *d, const int16_t *pcm, int frames)
     float pan = above > 0.08f ? (right - left) * 2.4f / (left + right) : 0;
     s->pan += 0.2f * (fminf(1, fmaxf(-1, pan)) - s->pan);
 
-    /*
-     * First-difference hiss/rms cleanly separates unvoiced breath turbulence
-     * (both direct buffeting ~0.30 and airy breath hiss ~1.0-1.4, surviving the
-     * ES7210 hardware HPF) from voiced tonal speech (~0.10-0.14).
-     */
-    bool wind = rms > fmaxf(140.0f, d->floor_rms * 2.2f) &&
-                hiss > rms * 0.24f && hiss > 36.0f;
-    /* ~210 ms of sustained breath reaches 1.0 (extinguishes at 0.70 ~150 ms). */
-    s->blow = unit(s->blow + frames * (wind ? 1.0f / 3400.0f : -1.0f / 5200.0f));
+    /* Voiced sounds lack hiss; isolated sibilants lack low-band buffeting. */
+    bool turbulent = hiss > rms * 0.28f && low > rms * 0.055f;
+    bool strong = turbulent && rms > fmaxf(480.0f, d->floor_rms * 4.2f) && hiss > 140.0f;
+    /* At 16 kHz, 0.70 takes ~400 ms to reach; gaps discharge nearly 3x faster.
+     * Light drafts bend the flame without pre-charging the blow-out timer. */
+    d->sustained_wind = unit(d->sustained_wind + frames * (strong ? 1.0f / 9120.0f : -1.0f / 3200.0f));
+    float draft = turbulent ? unit((rms - d->floor_rms * 2.2f) / 380.0f) * 0.42f : 0.0f;
+    s->blow = fmaxf(draft, d->sustained_wind);
     return *s;
 }

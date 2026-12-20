@@ -5,7 +5,7 @@
 
 #define FLAME_GRID_W    84
 #define FLAME_GRID_H    96
-#define FLAME_NUM_SPARK 24
+#define FLAME_NUM_SPARK 28
 
 typedef enum {
     FLAME_STATE_BURNING = 0,
@@ -13,10 +13,8 @@ typedef enum {
 } flame_mode_t;
 
 typedef struct {
-    float x, y, vx, vy;
-    float life, max_life;
-    float size;
-    bool  is_flint;
+    float height, phase, drift;
+    float x, y, z, trail_x, trail_y;
 } flame_spark_t;
 
 typedef struct {
@@ -26,12 +24,11 @@ typedef struct {
     float wind_x;        /* smoothed horizontal wind force */
     float ember_glow;    /* 0..1 dying ember pinpoint after extinguish */
     float ignite_flash;  /* 0..1 bright ignition bloom */
-    float heat[FLAME_GRID_W * FLAME_GRID_H];
-    float heat_tmp[FLAME_GRID_W * FLAME_GRID_H];
-    float smoke[FLAME_GRID_W * FLAME_GRID_H];
-    float smoke_tmp[FLAME_GRID_W * FLAME_GRID_H];
+    float density[2][FLAME_GRID_W * FLAME_GRID_H]; /* heat becomes smoke on blow-out */
+    int active;
     flame_spark_t sp[FLAME_NUM_SPARK];
-    uint16_t lut[3][256];
+    float wave[256];
+    uint16_t lut[4][256]; /* three flame palettes and silver smoke */
 } flame_state_t;
 
 typedef struct {

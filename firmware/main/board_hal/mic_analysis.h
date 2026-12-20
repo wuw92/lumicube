@@ -3,7 +3,7 @@
 #include "audio_sfx.h"
 
 typedef struct {
-    float floor_rms;
+    float floor_rms, sustained_wind;
     float dc[2], low[2], bass[2], mid[2];
     audio_mic_state_t state;
 } mic_analysis_t;
