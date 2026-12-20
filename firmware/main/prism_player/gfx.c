@@ -100,19 +100,20 @@ void gfx_add_line_aa(uint16_t *fb, float x0, float y0, float x1, float y1, float
     if (by1 >= PANEL_HEIGHT) by1 = PANEL_HEIGHT - 1;
     float vx = x1 - x0, vy = y1 - y0;
     float len2 = vx * vx + vy * vy;
-    float inv_pad = 1.0f / (half_w + 1.0f);
+    float inv_len2 = (len2 > 1e-4f) ? (1.0f / len2) : 0.0f;
+    float pad_r = half_w + 1.0f;
+    float inv_pad2 = 1.0f / (pad_r * pad_r);
     for (int y = by0; y <= by1; y++) {
         float py = (float)y + 0.5f - y0;
         uint16_t *row = fb + (size_t)y * PANEL_WIDTH;
         for (int x = bx0; x <= bx1; x++) {
             float px = (float)x + 0.5f - x0;
-            float proj = (len2 > 1e-4f) ? ((px * vx + py * vy) / len2) : 0.0f;
+            float proj = (px * vx + py * vy) * inv_len2;
             if (proj < 0.0f) proj = 0.0f;
             else if (proj > 1.0f) proj = 1.0f;
             float dx = px - proj * vx;
             float dy = py - proj * vy;
-            float d = sqrtf(dx * dx + dy * dy);
-            float t = 1.0f - d * inv_pad;
+            float t = 1.0f - (dx * dx + dy * dy) * inv_pad2;
             if (t <= 0.0f) continue;
             float w = t * t * intensity;
             uint8_t ar = (uint8_t)fminf(255.0f, cr * w);

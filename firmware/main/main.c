@@ -514,7 +514,7 @@ void app_main(void) {
                     .rtc         = &rtc,
                 };
                 jellyfish_step_and_render(s_jelly, fb, dt_sec, t_sec, &jin);
-                period_us = 40000; /* 25 fps */
+                period_us = 50000; /* 20 fps — leaves generous headroom for buttons/IMU */
             } else if (s_settings.scene == LUMI_SCENE_FLAME && s_flame) {
                 audio_mic_state_t mic;
                 audio_mic_get_state(&mic);
@@ -526,7 +526,7 @@ void app_main(void) {
                     .chem_id     = s_settings.theme_id,
                 };
                 flame_step_and_render(s_flame, fb, dt_sec, t_sec, &fin);
-                period_us = 40000; /* 25 fps */
+                period_us = 50000; /* 20 fps */
             } else if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
                 audio_mic_state_t mic;
                 audio_mic_get_state(&mic);

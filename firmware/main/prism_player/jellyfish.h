@@ -4,10 +4,10 @@
 #include <stdint.h>
 #include "rtc_pcf85063.h"
 
-#define JELLY_NUM_TENTACLES 12
+#define JELLY_NUM_TENTACLES 10
 #define JELLY_NUM_ARMS      4
-#define JELLY_CHAIN_LEN     22
-#define JELLY_NUM_SPORES    40
+#define JELLY_CHAIN_LEN     16
+#define JELLY_NUM_SPORES    32
 
 typedef struct {
     float x[JELLY_CHAIN_LEN];

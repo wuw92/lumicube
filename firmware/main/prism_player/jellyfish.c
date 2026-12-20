@@ -47,6 +47,46 @@ static float frand01(void) {
     return (float)((s_rng >> 8) & 0xFFFFu) / 65535.0f;
 }
 
+/* Precomputed L1-cached LUTs — ZERO powf/expf/asinf/sinf/cosf in per-pixel bell loop! */
+static bool  s_luts_ready = false;
+static float s_dome_lut[256];     /* u in [0..1] -> (1 - u^2.35)^0.48 */
+static float s_fresnel_lut[256];  /* nz in [0..1] -> (1 - nz)^2.55 */
+static float s_veil_lut[256];     /* nz in [0..1] -> 0.055 + 0.12*(1 - nz)^1.3 */
+static float s_canal_lut[256];    /* nx in [-1..1] -> (0.5+0.5*cos(14*asin(nx)))^14 */
+static float s_exp_lut[256];      /* x in [0..8] -> exp(-x) */
+static float s_sqrt_lut[256];     /* v in [0..1] -> sqrt(v) */
+static float s_sin_lut[256];      /* angle in [0..2pi) -> sin */
+
+static void ensure_jelly_luts(void) {
+    if (s_luts_ready) return;
+    for (int i = 0; i < 256; i++) {
+        float t = (float)i / 255.0f;
+        float d = 1.0f - powf(t, 2.35f);
+        s_dome_lut[i]    = (d > 0.0f) ? powf(d, 0.48f) : 0.0f;
+        s_fresnel_lut[i] = powf(1.0f - t, 2.55f);
+        s_veil_lut[i]    = 0.055f + 0.12f * powf(1.0f - t, 1.3f);
+        float nx = t * 2.0f - 1.0f;
+        if (nx < -1.0f) nx = -1.0f; else if (nx > 1.0f) nx = 1.0f;
+        float cw = 0.5f + 0.5f * cosf(asinf(nx) * 14.0f);
+        s_canal_lut[i]   = powf(cw, 14.0f);
+        s_exp_lut[i]     = expf(-((float)i / 31.875f)); /* 0..8 */
+        s_sqrt_lut[i]    = sqrtf(t);
+        s_sin_lut[i]     = sinf(t * 6.2831853f);
+    }
+    s_luts_ready = true;
+}
+
+static inline float lut_exp_neg(float x) {
+    if (x <= 0.0f) return 1.0f;
+    int idx = (int)(x * 31.875f);
+    return (idx >= 255) ? 0.0f : s_exp_lut[idx];
+}
+
+static inline float lut_sin(float rad) {
+    int idx = (int)(rad * 40.743665f) & 255; /* rad / (2*pi) * 256 */
+    return s_sin_lut[idx];
+}
+
 static void init_chain(jelly_chain_t *c, float ax, float ay, float seg_len,
                        float anchor_u, float depth_z, float phase_off, uint8_t style) {
     c->seg_len = seg_len;
@@ -64,17 +104,18 @@ static void init_chain(jelly_chain_t *c, float ax, float ay, float seg_len,
 
 void jellyfish_init(jellyfish_state_t *st) {
     if (!st) return;
+    ensure_jelly_luts();
     memset(st, 0, sizeof(*st));
     st->bx = 240.0f;
     st->by = 205.0f;
     st->peek_timer = 38.0f;
 
-    /* 12 outer rim tentacles distributed around 3D circumference (22 smooth silk nodes) */
+    /* 10 outer rim tentacles distributed around 3D circumference (16 smooth silk nodes) */
     for (int i = 0; i < JELLY_NUM_TENTACLES; i++) {
         float ang = ((float)i / (float)JELLY_NUM_TENTACLES) * 6.2831853f + 0.18f;
         float u = cosf(ang) * 0.90f;
         float z = sinf(ang);
-        float slen = 7.2f + 3.4f * ((float)((i * 5) % 7) / 6.0f);
+        float slen = 9.5f + 4.0f * ((float)((i * 5) % 7) / 6.0f);
         init_chain(&st->tent[i], st->bx + u * 78.0f, st->by + 20.0f,
                    slen, u, z, (float)i * 0.85f, (uint8_t)(i % 3));
     }
@@ -84,7 +125,7 @@ void jellyfish_init(jellyfish_state_t *st) {
     static const float arm_z[4] = {  0.25f,  0.85f, 0.70f, 0.15f };
     for (int i = 0; i < JELLY_NUM_ARMS; i++) {
         init_chain(&st->arm[i], st->bx + arm_u[i] * 58.0f, st->by + 12.0f,
-                   7.2f + (float)(i % 2) * 1.6f, arm_u[i], arm_z[i],
+                   9.5f + (float)(i % 2) * 2.0f, arm_u[i], arm_z[i],
                    (float)i * 1.55f, (uint8_t)(i & 1));
     }
 
@@ -183,21 +224,18 @@ static void draw_tentacle(uint16_t *fb, const jelly_chain_t *c, const jelly_pal_
     for (int i = 0; i < JELLY_CHAIN_LEN - 1; i++) {
         float fi = (float)i / (float)(JELLY_CHAIN_LEN - 1);
         float fade = (1.0f - fi * 0.86f) * depth_scale;
-        /* Faint soft bioluminescent aura */
+        /* Single glowing silky filament stroke (fast + additive bloom!) */
         gfx_add_line_aa(fb, c->x[i], c->y[i], c->x[i + 1], c->y[i + 1],
-                        2.3f - fi * 1.3f, cr, cg, cb, fade * 0.28f);
-        /* Crisp silky filament core */
-        gfx_add_line_aa(fb, c->x[i], c->y[i], c->x[i + 1], c->y[i + 1],
-                        0.75f - fi * 0.35f,
-                        (uint8_t)fminf(255.0f, cr * 0.7f + 75.0f),
-                        (uint8_t)fminf(255.0f, cg * 0.7f + 75.0f),
-                        (uint8_t)fminf(255.0f, cb * 0.7f + 75.0f),
-                        fade * 0.72f);
+                        1.45f - fi * 0.75f,
+                        (uint8_t)fminf(255.0f, cr * 0.78f + 55.0f),
+                        (uint8_t)fminf(255.0f, cg * 0.78f + 55.0f),
+                        (uint8_t)fminf(255.0f, cb * 0.78f + 55.0f),
+                        fade * 0.78f);
 
         /* Bioluminescent nematocyst beads along front tentacles */
-        if (is_front && (i == 3 || i == 6 || i == 9)) {
-            float shimmer = 0.55f + 0.45f * sinf(t_sec * 4.5f - (float)i + c->phase_off);
-            gfx_add_circle_aa(fb, c->x[i], c->y[i], 2.6f, cr, cg, cb, fade * shimmer * 0.55f);
+        if (is_front && (i == 4 || i == 9)) {
+            float shimmer = 0.55f + 0.45f * lut_sin(t_sec * 4.5f - (float)i + c->phase_off);
+            gfx_add_circle_aa(fb, c->x[i], c->y[i], 2.5f, cr, cg, cb, fade * shimmer * 0.55f);
         }
     }
 }
@@ -207,30 +245,29 @@ static void draw_oral_arm(uint16_t *fb, const jelly_chain_t *c, const jelly_pal_
     for (int i = 0; i < JELLY_CHAIN_LEN - 1; i++) {
         float fi = (float)i / (float)(JELLY_CHAIN_LEN - 1);
         float fade = (1.0f - fi * 0.78f) * (0.62f + 0.30f * boost);
-        float w = (7.2f - fi * 5.2f);
-        float r1 = sinf(t_sec * 3.2f - (float)i * 0.9f + c->phase_off) * w;
-        float r2 = sinf(t_sec * 3.2f - (float)(i + 1) * 0.9f + c->phase_off) * (w * 0.92f);
+        float w = (6.8f - fi * 4.8f);
+        float r1 = lut_sin(t_sec * 3.2f - (float)i * 0.9f + c->phase_off) * w;
+        float r2 = lut_sin(t_sec * 3.2f - (float)(i + 1) * 0.9f + c->phase_off) * (w * 0.92f);
 
-        /* Translucent pink-violet ruffled veil */
-        gfx_add_line_aa(fb, c->x[i], c->y[i], c->x[i + 1], c->y[i + 1],
-                        w * 0.65f, pal->gonad_r, pal->gonad_g, pal->gonad_b, fade * 0.20f);
         /* Double sinusoidal glowing ribbon edges */
         gfx_add_line_aa(fb, c->x[i] + r1, c->y[i], c->x[i + 1] + r2, c->y[i + 1],
-                        1.15f, pal->rim_r, pal->rim_g, pal->rim_b, fade * 0.52f);
+                        1.45f, pal->rim_r, pal->rim_g, pal->rim_b, fade * 0.52f);
         gfx_add_line_aa(fb, c->x[i] - r1 * 0.85f, c->y[i], c->x[i + 1] - r2 * 0.85f, c->y[i + 1],
-                        1.05f, pal->gonad_r, pal->gonad_g, pal->gonad_b, fade * 0.58f);
+                        1.35f, pal->gonad_r, pal->gonad_g, pal->gonad_b, fade * 0.60f);
     }
 }
 
-/* Per-pixel Volumetric Fresnel Bioluminescent Dome */
+/* Per-pixel Volumetric Fresnel Bioluminescent Dome (100% LUT-driven, ZERO libm calls!) */
 static void draw_fresnel_bell(uint16_t *fb, float cx, float cy, float angle,
                               float r_base, float h_top, float h_bot,
                               float contract, float t_sec,
                               const jelly_pal_t *pal, float glow_boost) {
     float ca = cosf(angle), sa = sinf(angle);
-    float pad = fmaxf(r_base, h_top) + 26.0f;
-    int x0 = (int)floorf(cx - pad), x1 = (int)ceilf(cx + pad);
-    int y0 = (int)floorf(cy - pad), y1 = (int)ceilf(cy + pad);
+    float pad_x = r_base + 18.0f;
+    float pad_top = h_top + 14.0f;
+    float pad_bot = h_bot + 16.0f;
+    int x0 = (int)floorf(cx - pad_x), x1 = (int)ceilf(cx + pad_x);
+    int y0 = (int)floorf(cy - pad_top), y1 = (int)ceilf(cy + pad_bot);
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 >= PANEL_WIDTH) x1 = PANEL_WIDTH - 1;
@@ -238,108 +275,114 @@ static void draw_fresnel_bell(uint16_t *fb, float cx, float cy, float angle,
 
     float inv_ht = 1.0f / h_top;
     float inv_hb = 1.0f / h_bot;
+    float inv_rb = 1.0f / (r_base + 1e-4f);
+    float inv_gx = 1.0f / (r_base * 0.44f);
+    float t_rim = t_sec * 5.0f;
+    float t_sc1 = t_sec * 2.2f;
+    float t_sc2 = t_sec * 1.4f;
+    float t_gon = t_sec * 2.6f;
 
     for (int py = y0; py <= y1; py++) {
         float dy = ((float)py + 0.5f) - cy;
+        float lx0 = ((float)x0 + 0.5f - cx) * ca + dy * sa;
+        float ly0 = -((float)x0 + 0.5f - cx) * sa + dy * ca;
+        uint16_t *row = fb + (size_t)py * PANEL_WIDTH;
         for (int px = x0; px <= x1; px++) {
-            float dx = ((float)px + 0.5f) - cx;
-            /* Inverse-rotate into bell local coordinates (lx right, ly down) */
-            float lx =  dx * ca + dy * sa;
-            float ly = -dx * sa + dy * ca;
+            float lx = lx0;
+            float ly = ly0;
+            lx0 += ca;
+            ly0 -= sa;
 
-            if (ly < -h_top - 4.0f || ly > h_bot + 10.0f) continue;
+            if (ly < -h_top - 3.0f || ly > h_bot + 8.0f) continue;
 
-            /* Compute organic dome width at height ly */
-            float u = 0.0f; /* 0 at rim, 1 at apex */
+            float u = 0.0f;
             float w_at_y = r_base;
             float rim_mask = 0.0f;
             float edge_aa = 1.0f;
 
             if (ly <= 0.0f) {
                 u = -ly * inv_ht;
-                if (u > 1.03f) continue;
-                float u_cl = (u > 0.999f) ? 0.999f : u;
-                /* Smooth umbrella bell profile (flatter dome + curved sides) */
-                float dome = 1.0f - powf(u_cl, 2.35f);
-                w_at_y = r_base * powf(fmaxf(0.0f, dome), 0.48f);
-                /* Gentle bell skirt inward pinch during contraction */
-                w_at_y *= (1.0f - contract * 0.14f * (1.0f - u_cl));
-                if (u > 0.96f) edge_aa *= fmaxf(0.0f, (1.02f - u) / 0.06f);
+                if (u > 1.02f) continue;
+                int ui = (int)(u * 255.0f);
+                if (ui > 255) ui = 255;
+                w_at_y = r_base * s_dome_lut[ui] * (1.0f - contract * 0.14f * (1.0f - (float)ui * 0.00392f));
+                if (u > 0.96f) edge_aa *= (1.02f - u) * 16.66f;
             } else {
-                /* Scalloped translucent lower margin / velarium skirt */
                 float v = ly * inv_hb;
-                float nx_approx = lx / (r_base + 1e-4f);
-                if (fabsf(nx_approx) > 1.15f) continue;
-                float scallop = 0.16f * sinf(nx_approx * 16.0f + t_sec * 2.2f)
-                              + 0.08f * cosf(nx_approx * 9.0f - t_sec * 1.4f);
+                float nx_approx = lx * inv_rb;
+                if (nx_approx < -1.12f || nx_approx > 1.12f) continue;
+                float scallop = 0.16f * lut_sin(nx_approx * 16.0f + t_sc1)
+                              + 0.08f * lut_sin(nx_approx * 9.0f - t_sc2 + 1.5708f);
                 float max_v = 1.0f + scallop;
-                if (v > max_v + 0.12f) continue;
+                if (v > max_v + 0.10f) continue;
                 w_at_y = r_base * (1.0f + 0.06f * v - contract * 0.16f);
-                edge_aa *= fminf(1.0f, fmaxf(0.0f, (max_v + 0.10f - v) / 0.22f));
-                rim_mask = fmaxf(0.0f, 1.0f - fabsf(v - 0.35f) * 1.6f);
+                float ev = (max_v + 0.10f - v) * 4.54f;
+                if (ev < 1.0f) edge_aa *= (ev > 0.0f ? ev : 0.0f);
+                float rm = 1.0f - fabsf(v - 0.35f) * 1.6f;
+                rim_mask = (rm > 0.0f) ? rm : 0.0f;
                 u = 0.0f;
             }
 
-            float ax = fabsf(lx);
-            if (ax > w_at_y + 3.0f) continue;
+            float ax = (lx >= 0.0f) ? lx : -lx;
+            if (ax > w_at_y + 2.5f) continue;
             if (ax > w_at_y - 2.2f) {
-                edge_aa *= fminf(1.0f, fmaxf(0.0f, (w_at_y + 2.2f - ax) / 4.4f));
+                float ea = (w_at_y + 2.2f - ax) * 0.227f;
+                if (ea <= 0.01f) continue;
+                if (ea < 1.0f) edge_aa *= ea;
             }
             if (edge_aa <= 0.01f) continue;
 
             float nx = lx / (w_at_y + 1e-4f);
             if (nx > 1.0f) nx = 1.0f; else if (nx < -1.0f) nx = -1.0f;
 
-            /* Analytical dome surface normal Z for Fresnel translucency */
+            /* LUT normal + Fresnel + Veil + Canals (ZERO libm calls!) */
             float nz2 = 1.0f - nx * nx * 0.92f - u * u * 0.58f;
-            float nz = (nz2 > 0.0f) ? sqrtf(nz2) : 0.0f;
+            int nzi = (nz2 > 0.0f) ? (int)(s_sqrt_lut[(int)(nz2 * 255.0f)] * 255.0f) : 0;
+            if (nzi > 255) nzi = 255;
 
-            /* Fresnel: thin center is nearly PURE BLACK (see-through glass!), curved edge glows! */
-            float fresnel = powf(1.0f - nz, 2.55f);
-            float body_veil = 0.055f + 0.12f * powf(1.0f - nz, 1.3f);
-
-            /* 10 delicate bioluminescent radial meridian canals */
-            float phi = asinf(nx);
-            float cwave = 0.5f + 0.5f * cosf(phi * 14.0f);
-            float canal = powf(cwave, 14.0f) * (1.0f - 0.42f * u) * (0.45f + 0.55f * (1.0f - nz));
+            float fresnel   = s_fresnel_lut[nzi];
+            float body_veil = s_veil_lut[nzi];
+            int nxi = (int)((nx + 1.0f) * 127.5f);
+            float canal = s_canal_lut[nxi] * (1.0f - 0.42f * u) * (0.45f + 0.55f * (1.0f - (float)nzi * 0.00392f));
 
             /* Subtle top-left optical specular sheen */
-            float spec_d = (nx + 0.34f) * (nx + 0.34f) + (u - 0.64f) * (u - 0.64f);
-            float spec = expf(-spec_d * 14.0f) * 0.55f;
+            float sx = nx + 0.34f, sy = u - 0.64f;
+            float spec = lut_exp_neg((sx * sx + sy * sy) * 14.0f) * 0.55f;
 
-            /* Organic soft translucent inner bioluminescent core (no sharp glasses-like rings!) */
+            /* Organic soft translucent inner bioluminescent core */
             float g_sum = 0.0f;
             if (ly <= 8.0f && u > 0.04f && u < 0.78f && ax < r_base * 0.62f) {
-                float gx = lx / (r_base * 0.44f);
-                float gy = (u - 0.32f) / 0.28f;
-                /* Soft 3-lobe misty clover organ viewed in perspective */
-                float l1 = expf(-((gx + 0.34f) * (gx + 0.34f) * 3.6f + (gy - 0.12f) * (gy - 0.12f) * 3.2f));
-                float l2 = expf(-((gx - 0.34f) * (gx - 0.34f) * 3.6f + (gy - 0.12f) * (gy - 0.12f) * 3.2f));
-                float l3 = expf(-(gx * gx * 2.8f + (gy + 0.26f) * (gy + 0.26f) * 2.6f));
-                float heart = expf(-(gx * gx * 1.4f + gy * gy * 1.8f)) * 0.48f;
-                g_sum = (l1 + l2) * 0.45f + l3 * 0.55f + heart;
-                g_sum *= (0.76f + 0.24f * sinf(t_sec * 2.6f - u * 4.0f));
+                float gx = lx * inv_gx;
+                float gy = (u - 0.32f) * 3.571f;
+                float gxL = gx + 0.34f, gxR = gx - 0.34f, gy1 = gy - 0.12f, gy3 = gy + 0.26f;
+                float l1 = lut_exp_neg(gxL * gxL * 3.6f + gy1 * gy1 * 3.2f);
+                float l2 = lut_exp_neg(gxR * gxR * 3.6f + gy1 * gy1 * 3.2f);
+                float l3 = lut_exp_neg(gx * gx * 2.8f + gy3 * gy3 * 2.6f);
+                float heart = lut_exp_neg(gx * gx * 1.4f + gy * gy * 1.8f) * 0.48f;
+                g_sum = ((l1 + l2) * 0.45f + l3 * 0.55f + heart) * (0.76f + 0.24f * lut_sin(t_gon - u * 4.0f));
             }
 
-            /* Traveling bioluminescent pulse along the scalloped lower rim */
-            float rim_band = expf(-(ly * ly) / 26.0f) * (0.45f + 0.55f * (0.5f + 0.5f * sinf(nx * 18.0f - t_sec * 5.0f)));
-            rim_band += rim_mask * 0.45f;
+            /* Traveling bioluminescent pulse along scalloped lower rim */
+            float rim_band = lut_exp_neg((ly * ly) * 0.03846f)
+                           * (0.45f + 0.55f * (0.5f + 0.5f * lut_sin(nx * 18.0f - t_rim)))
+                           + rim_mask * 0.45f;
 
             float gmul = edge_aa * glow_boost;
-            float rf = (pal->body_r * body_veil + pal->rim_r * (fresnel * 0.92f + canal * 0.42f + rim_band * 0.55f)
-                      + pal->gonad_r * g_sum * 0.92f + 245.0f * spec) * gmul;
-            float gf = (pal->body_g * body_veil + pal->rim_g * (fresnel * 0.92f + canal * 0.42f + rim_band * 0.55f)
-                      + pal->gonad_g * g_sum * 0.92f + 250.0f * spec) * gmul;
-            float bf = (pal->body_b * body_veil + pal->rim_b * (fresnel * 0.96f + canal * 0.45f + rim_band * 0.58f)
-                      + pal->gonad_b * g_sum * 0.92f + 255.0f * spec) * gmul;
+            float rim_tot = fresnel * 0.92f + canal * 0.42f + rim_band * 0.55f;
+            float rf = (pal->body_r * body_veil + pal->rim_r * rim_tot + pal->gonad_r * g_sum * 0.92f + 245.0f * spec) * gmul;
+            float gf = (pal->body_g * body_veil + pal->rim_g * rim_tot + pal->gonad_g * g_sum * 0.92f + 250.0f * spec) * gmul;
+            float bf = (pal->body_b * body_veil + pal->rim_b * (rim_tot * 1.04f) + pal->gonad_b * g_sum * 0.92f + 255.0f * spec) * gmul;
 
-            /* Hard black-crush below tiny threshold so prism background stays pure #000000 */
             if (rf < 5.0f && gf < 5.0f && bf < 5.0f) continue;
 
-            uint8_t r8 = (rf > 255.0f) ? 255 : (uint8_t)rf;
-            uint8_t g8 = (gf > 255.0f) ? 255 : (uint8_t)gf;
-            uint8_t b8 = (bf > 255.0f) ? 255 : (uint8_t)bf;
-            gfx_add_px(fb, px, py, r8, g8, b8);
+            uint32_t bg = row[px];
+            uint32_t nr = (((bg >> 11) & 0x1Fu) << 3) + (uint32_t)(rf > 255.0f ? 255 : (int)rf);
+            uint32_t ng = (((bg >> 5)  & 0x3Fu) << 2) + (uint32_t)(gf > 255.0f ? 255 : (int)gf);
+            uint32_t nb = ((bg & 0x1Fu) << 3)         + (uint32_t)(bf > 255.0f ? 255 : (int)bf);
+            if (nr > 255u) nr = 255u;
+            if (ng > 255u) ng = 255u;
+            if (nb > 255u) nb = 255u;
+            row[px] = (uint16_t)(((nr & 0xF8u) << 8) | ((ng & 0xFCu) << 3) | (nb >> 3));
         }
     }
 }

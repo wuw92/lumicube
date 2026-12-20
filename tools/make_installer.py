@@ -16,7 +16,7 @@ def main() -> int:
     ap.add_argument("--build-dir", default="firmware/build", help="ESP-IDF build directory")
     ap.add_argument("--out-dir", default="installer/dist", help="Output static site directory")
     ap.add_argument("--template", default="installer/index.html", help="HTML template path")
-    ap.add_argument("--version", default="v1", help="Firmware version label")
+    ap.add_argument("--version", default="v5", help="Firmware version label")
     args = ap.parse_args()
 
     build_dir = Path(args.build_dir).resolve()
@@ -73,7 +73,7 @@ def main() -> int:
     subprocess.run(merge_cmd, check=True)
 
     manifest = {
-        "name": "LumiCube V1",
+        "name": "LumiCube",
         "version": args.version,
         "new_install_prompt_erase": True,
         "builds": [

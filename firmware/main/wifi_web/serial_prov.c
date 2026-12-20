@@ -46,19 +46,20 @@ static void write_line(const char *str) {
 }
 
 static void improv_send_packet(uint8_t type, const uint8_t *data, uint8_t len) {
-    uint8_t pkt[270];
-    memcpy(pkt, "IMPROV", 6);
-    pkt[6] = IMPROV_VER;
-    pkt[7] = type;
-    pkt[8] = len;
+    uint8_t pkt[272];
+    pkt[0] = '\n'; /* Isolate from any preceding ESP_LOG output (excluded from checksum) */
+    memcpy(pkt + 1, "IMPROV", 6);
+    pkt[7] = IMPROV_VER;
+    pkt[8] = type;
+    pkt[9] = len;
     if (len > 0 && data) {
-        memcpy(pkt + 9, data, len);
+        memcpy(pkt + 10, data, len);
     }
     uint8_t csum = 0;
-    for (int i = 0; i < 9 + len; i++) csum = (uint8_t)(csum + pkt[i]);
-    pkt[9 + len] = csum;
-    pkt[10 + len] = '\n';
-    write_raw(pkt, (size_t)(11 + len));
+    for (int i = 1; i < 10 + len; i++) csum = (uint8_t)(csum + pkt[i]);
+    pkt[10 + len] = csum;
+    pkt[11 + len] = '\n';
+    write_raw(pkt, (size_t)(12 + len));
 }
 
 static void improv_send_state(uint8_t state) {
@@ -90,7 +91,6 @@ static void handle_improv_rpc(const uint8_t *data, uint8_t len) {
         return;
     }
     uint8_t cmd = data[0];
-    improv_send_error(IMPROV_ERR_NONE);
 
     if (cmd == IMPROV_CMD_STATE) {
         wifi_status_t ws = wifi_web_get_status();
@@ -107,18 +107,31 @@ static void handle_improv_rpc(const uint8_t *data, uint8_t len) {
     }
 
     if (cmd == IMPROV_CMD_INFO) {
-        const char *info[4] = { "LumiCube", "v2.0", "ESP32-S3", "LumiCube" };
+        const char *info[4] = { "LumiCube", "v5.0", "ESP32-S3", "LumiCube" };
         improv_send_rpc_strings(IMPROV_CMD_INFO, info, 4);
         return;
     }
 
     if (cmd == IMPROV_CMD_SCAN) {
-        /* Empty termination result (user can enter SSID directly) */
+        wifi_scan_ap_t aps[16];
+        int n = wifi_web_scan_sync(aps, 16);
+        for (int i = 0; i < n; i++) {
+            char rssi_str[12];
+            snprintf(rssi_str, sizeof(rssi_str), "%d", (int)aps[i].rssi);
+            const char *strs[3] = {
+                aps[i].ssid,
+                rssi_str,
+                aps[i].secure ? "YES" : "NO",
+            };
+            improv_send_rpc_strings(IMPROV_CMD_SCAN, strs, 3);
+        }
+        /* Termination result per Improv Serial v1 spec */
         improv_send_rpc_strings(IMPROV_CMD_SCAN, NULL, 0);
         return;
     }
 
     if (cmd == IMPROV_CMD_WIFI) {
+        improv_send_error(IMPROV_ERR_NONE);
         if (len < 4) {
             improv_send_error(IMPROV_ERR_INVALID);
             return;
@@ -331,6 +344,6 @@ void serial_prov_start(lumi_settings_t *settings, const serial_prov_hooks_t *hoo
         return;
     }
 
-    xTaskCreate(serial_prov_task, "serial_prov", 5120, NULL, 3, NULL);
-    ESP_LOGI(TAG, "Improv Serial & WebSerial config listener started");
+    xTaskCreate(serial_prov_task, "serial_prov", 6144, NULL, 4, NULL);
+    ESP_LOGI(TAG, "Improv Wi-Fi Serial listener started");
 }

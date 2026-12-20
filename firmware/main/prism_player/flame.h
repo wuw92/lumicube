@@ -3,9 +3,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define FLAME_GRID_W    120
-#define FLAME_GRID_H    124
-#define FLAME_NUM_SPARK 28
+#define FLAME_GRID_W    84
+#define FLAME_GRID_H    96
+#define FLAME_NUM_SPARK 24
 
 typedef enum {
     FLAME_STATE_BURNING = 0,

@@ -39,7 +39,7 @@ jobs:
         with:
           esp_idf_version: v5.4.1
           target: esp32s3
-          command: python3 tools/make_installer.py --build-dir firmware/build --out-dir installer/dist --version "v1-$(git rev-parse --short HEAD)"
+          command: python3 tools/make_installer.py --build-dir firmware/build --out-dir installer/dist --version "v5-$(git rev-parse --short HEAD)"
 
       - name: Upload merged firmware artifact
         uses: actions/upload-artifact@v4
