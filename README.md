@@ -4,6 +4,7 @@
 
 - **网页一键安装器**：https://wuw92.github.io/lumicube/（Chrome / Edge WebSerial，免装环境）
 - **功能与使用指南**：[`docs/GUIDE.md`](docs/GUIDE.md)
+- **工程经验与避坑指南**：[`docs/LESSONS_LEARNED.md`](docs/LESSONS_LEARNED.md)
 
 ---
 
