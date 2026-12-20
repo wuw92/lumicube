@@ -8,6 +8,7 @@ idf_component_register(
         "board_hal/touch_cst9220.c"
         "board_hal/imu_qmi8658.c"
         "board_hal/rtc_pcf85063.c"
+        "board_hal/audio_sfx.c"
         "board_hal/buttons.c"
         "storage_mgr/storage_mgr.c"
         "prism_player/gfx.c"
@@ -25,6 +26,7 @@ idf_component_register(
         esp_timer
         esp_driver_gpio
         esp_driver_i2c
+        esp_driver_i2s
         esp_driver_spi
         esp_driver_sdmmc
         sdmmc

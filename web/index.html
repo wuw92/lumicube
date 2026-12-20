@@ -110,23 +110,34 @@ canvas#prevCanvas{width:280px;height:280px;max-width:100%;background:#000;border
   <!-- TAB 1: CLIPS -->
   <section id="tab-clips" class="panel active">
     <div class="card">
-      <h2>全息显示场景 <span class="badge">V2</span></h2>
+      <h2>全息显示场景 <span class="badge">V2 / V3</span></h2>
       <div class="grid2">
         <div class="field">
           <label>当前模式</label>
-          <select id="cfgScene" onchange="toggleMemoBox()">
+          <select id="cfgScene" onchange="toggleSceneBoxes()">
             <option value="0">片源放映 (.prism)</option>
             <option value="1">全息悬浮时钟</option>
             <option value="2">全息霓虹留言板</option>
+            <option value="3">全息实时动态光效</option>
           </select>
         </div>
         <div class="field">
-          <label>全息主题配色（时钟/留言板）</label>
+          <label>全息主题配色（时钟/留言板/光效）</label>
           <select id="cfgTheme">
             <option value="0">青蓝全息 (Cyan)</option>
             <option value="1">琥珀金 (Amber)</option>
             <option value="2">赛博紫 (Violet)</option>
             <option value="3">极简白 (White)</option>
+          </select>
+        </div>
+      </div>
+      <div id="ambientBox" style="display:none">
+        <div class="field">
+          <label>动态光效样式（短按 KEY3 / 轻敲可切换）</label>
+          <select id="cfgAmbStyle">
+            <option value="0">全息极光星环 (Aurora Orbital)</option>
+            <option value="1">3D 星尘漩涡 (Warp Starfield)</option>
+            <option value="2">悬浮黑胶声波 (Hologram Vinyl)</option>
           </select>
         </div>
       </div>
@@ -277,6 +288,10 @@ canvas#prevCanvas{width:280px;height:280px;max-width:100%;background:#000;border
         <label>时区偏移 (小时，中国为 +8)</label>
         <input type="number" id="cfgTz" min="-12" max="14" value="8">
       </div>
+      <div class="row" style="margin-bottom:12px">
+        <span>物理按键 / 敲击提示音 (ES8311)</span>
+        <label class="switch"><input type="checkbox" id="cfgSfxEn" checked><span class="slider"></span></label>
+      </div>
       <button class="btn-pri" onclick="saveSettings()" style="width:100%">保存设置</button>
     </div>
 
@@ -354,9 +369,11 @@ async function refreshAll(){
       $('cfgTz').value=s.tz_offset_h;
       if(s.scene!==undefined) $('cfgScene').value=String(s.scene);
       if(s.theme_id!==undefined) $('cfgTheme').value=String(s.theme_id);
+      if(s.ambient_style!==undefined) $('cfgAmbStyle').value=String(s.ambient_style);
+      if(s.sfx_enabled!==undefined) $('cfgSfxEn').checked=!!s.sfx_enabled;
       if(s.memo_title!==undefined && !$('cfgMemoT').matches(':focus')) $('cfgMemoT').value=s.memo_title;
       if(s.memo_sub!==undefined && !$('cfgMemoS').matches(':focus')) $('cfgMemoS').value=s.memo_sub;
-      toggleMemoBox();
+      toggleSceneBoxes();
       if(s.wifi_ssid && !$('wifiSsid').value) $('wifiSsid').value=s.wifi_ssid;
     }
     renderClips(cl.clips||[]);
@@ -719,8 +736,10 @@ async function generatePrism(doUpload){
 }
 
 /* ===== Settings & System ===== */
-function toggleMemoBox(){
-  $('memoBox').style.display=($('cfgScene').value==='2')?'block':'none';
+function toggleSceneBoxes(){
+  const v=$('cfgScene').value;
+  $('memoBox').style.display=(v==='2')?'block':'none';
+  $('ambientBox').style.display=(v==='3')?'block':'none';
 }
 function setMemoPreset(t,s){
   $('cfgMemoT').value=t;$('cfgMemoS').value=s;
@@ -729,6 +748,7 @@ async function saveScene(){
   const body={
     scene:Number($('cfgScene').value),
     theme_id:Number($('cfgTheme').value),
+    ambient_style:Number($('cfgAmbStyle').value),
     memo_title:$('cfgMemoT').value.trim()||'FOCUS',
     memo_sub:$('cfgMemoS').value.trim()
   };
@@ -750,8 +770,10 @@ async function saveSettings(){
     sleep_start_hour:Number($('cfgSlpS').value),
     sleep_end_hour:Number($('cfgSlpE').value),
     tz_offset_h:Number($('cfgTz').value),
+    sfx_enabled:$('cfgSfxEn').checked,
     scene:Number($('cfgScene').value),
     theme_id:Number($('cfgTheme').value),
+    ambient_style:Number($('cfgAmbStyle').value),
     memo_title:$('cfgMemoT').value.trim()||'FOCUS',
     memo_sub:$('cfgMemoS').value.trim()
   };

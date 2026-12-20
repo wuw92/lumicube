@@ -360,7 +360,7 @@ void gfx_render_standby(uint16_t *fb, float t_sec, bool wifi_on, bool wifi_ap,
     }
 
     /* Brand & Wi-Fi guidance */
-    gfx_draw_text_centered(fb, 240, 355, "LUMICUBE V1", 3, gfx_rgb565(220, 238, 255), 235);
+    gfx_draw_text_centered(fb, 240, 355, "LUMICUBE", 3, gfx_rgb565(220, 238, 255), 235);
     if (wifi_on && wifi_ip && wifi_ip[0]) {
         char buf[64];
         if (wifi_ap && wifi_ssid && wifi_ssid[0]) {
@@ -635,5 +635,120 @@ void gfx_render_memo(uint16_t *fb, float t_sec, const char *title,
         float r = 2.8f + 1.8f * sinf(t_sec * 2.5f + (float)i);
         gfx_fill_circle_aa(fb, px, py, r + 3.0f, th.primary, 50);
         gfx_fill_circle_aa(fb, px, py, r, gfx_rgb565(245, 250, 255), 225);
+    }
+}
+
+void gfx_render_ambient(uint16_t *fb, float t_sec, uint8_t style, uint8_t theme_id) {
+    gfx_clear(fb);
+    holo_theme_t th = get_theme(theme_id);
+    const float cx = 240.0f, cy = 240.0f;
+
+    if (style == 1) {
+        /* Style 1: 3D Warp Starfield */
+        gfx_fill_circle_aa(fb, cx, cy, 80.0f + 14.0f * sinf(t_sec * 1.6f), th.glow, 40);
+        gfx_fill_circle_aa(fb, cx, cy, 22.0f, th.primary, 55);
+
+        const int N = 48;
+        for (int i = 0; i < N; i++) {
+            float seed = (float)i * 1.6180339f;
+            float ang = fmodf(seed * 6.2831853f + t_sec * 0.08f, 6.2831853f);
+            float z = 1.0f - fmodf(t_sec * 0.42f + (float)i / (float)N, 1.0f);
+            if (z < 0.06f) z = 0.06f;
+            float r1 = 18.0f / z;
+            float r0 = 18.0f / (z + 0.085f);
+            if (r0 > 245.0f) continue;
+
+            float c = cosf(ang), s = sinf(ang);
+            float x0 = cx + c * r0, y0 = cy + s * r0;
+            float x1 = cx + c * r1, y1 = cy + s * r1;
+            uint8_t a = (uint8_t)(235.0f * (1.0f - z * 0.82f));
+            uint16_t col = (i % 3 == 0) ? gfx_rgb565(245, 250, 255)
+                         : (i % 3 == 1) ? th.primary : th.secondary;
+            gfx_draw_line_aa(fb, x0, y0, x1, y1, 0.9f + (1.0f - z) * 1.6f, col, a);
+            gfx_fill_circle_aa(fb, x1, y1, 1.5f + (1.0f - z) * 2.2f, gfx_rgb565(250, 253, 255), a);
+        }
+        return;
+    }
+
+    if (style == 2) {
+        /* Style 2: Hologram Vinyl + Harmonic EQ */
+        float spin = t_sec * 1.35f;
+        float beat = 0.5f + 0.5f * sinf(t_sec * 3.8f);
+
+        gfx_fill_circle_aa(fb, cx, cy, 182.0f, th.glow, 24);
+        /* Concentric glowing vinyl grooves */
+        const float rings[4] = { 150.0f, 122.0f, 94.0f, 68.0f };
+        for (int r = 0; r < 4; r++) {
+            float rad = rings[r];
+            int segs = 40;
+            for (int i = 0; i < segs; i++) {
+                float a0 = spin * (r % 2 ? -0.6f : 1.0f) + (float)i * 6.2831853f / (float)segs;
+                float a1 = a0 + 6.2831853f / (float)segs * 0.72f;
+                /* Subtle specular highlight arc on rotating vinyl */
+                float spec = 0.5f + 0.5f * cosf(a0 * 2.0f - t_sec * 1.8f);
+                uint8_t al = (uint8_t)(48 + spec * 110);
+                uint16_t c = (r == 0) ? th.primary : th.secondary;
+                gfx_draw_line_aa(fb, cx + cosf(a0) * rad, cy + sinf(a0) * rad,
+                                 cx + cosf(a1) * rad, cy + sinf(a1) * rad, 1.2f, c, al);
+            }
+        }
+
+        /* 36 radial harmonic equalizer bars around perimeter */
+        for (int i = 0; i < 36; i++) {
+            float ang = (float)i * 6.2831853f / 36.0f + t_sec * 0.25f;
+            float wave = 0.5f + 0.5f * sinf(t_sec * 4.2f + (float)i * 0.55f)
+                               * cosf(t_sec * 2.1f - (float)i * 0.35f);
+            float len = 10.0f + wave * 34.0f;
+            float r0 = 162.0f;
+            float r1 = r0 + len;
+            uint16_t col = (i & 1) ? th.primary : th.secondary;
+            gfx_draw_line_aa(fb, cx + cosf(ang) * r0, cy + sinf(ang) * r0,
+                             cx + cosf(ang) * r1, cy + sinf(ang) * r1, 2.2f, col, 220);
+        }
+
+        /* Pulsing holographic center spindle */
+        gfx_fill_circle_aa(fb, cx, cy, 42.0f + beat * 5.0f, th.primary, 65);
+        gfx_fill_circle_aa(fb, cx, cy, 26.0f, th.secondary, 185);
+        gfx_fill_circle_aa(fb, cx, cy, 9.0f, gfx_rgb565(0, 0, 0), 255);
+        gfx_fill_circle_aa(fb, cx, cy, 4.0f, gfx_rgb565(245, 250, 255), 235);
+        return;
+    }
+
+    /* Style 0 (default): Aurora Orbital Ribbons */
+    gfx_fill_circle_aa(fb, cx, cy, 130.0f + 16.0f * sinf(t_sec * 1.4f), th.glow, 32);
+
+    const int segs = 44;
+    for (int rib = 0; rib < 3; rib++) {
+        float phase = t_sec * (0.65f + (float)rib * 0.22f) + (float)rib * 2.094395f;
+        uint16_t col = (rib == 0) ? th.primary : (rib == 1) ? th.secondary : gfx_rgb565(235, 245, 255);
+        float px = 0.0f, py = 0.0f;
+        for (int i = 0; i <= segs; i++) {
+            float u = (float)i / (float)segs * 6.2831853f;
+            float rx = 148.0f + 24.0f * sinf(u * 2.0f + phase);
+            float ry = 104.0f + 36.0f * cosf(u * 3.0f - phase * 0.8f);
+            float x = cx + cosf(u + phase * 0.4f) * rx * cosf(phase * 0.25f)
+                         - sinf(u) * ry * sinf(phase * 0.25f);
+            float y = cy + sinf(u + phase * 0.3f) * ry * cosf(phase * 0.25f)
+                         + cosf(u * 2.0f) * 32.0f * sinf(phase * 0.5f);
+            if (i > 0) {
+                float glow_w = (rib == 2) ? 1.5f : 2.6f;
+                gfx_draw_line_aa(fb, px, py, x, y, glow_w + 2.5f, th.glow, 55);
+                gfx_draw_line_aa(fb, px, py, x, y, glow_w, col, 215);
+            }
+            px = x;
+            py = y;
+        }
+    }
+
+    /* Floating bokeh fireflies */
+    for (int i = 0; i < 8; i++) {
+        float ang = t_sec * (0.55f + 0.1f * (float)(i % 3)) + (float)i * 0.785398f;
+        float rad = 115.0f + 55.0f * sinf(t_sec * 0.9f + (float)i * 1.3f);
+        float ox = cx + cosf(ang) * rad;
+        float oy = cy + sinf(ang * 1.25f) * rad * 0.78f;
+        float r = 2.6f + 2.2f * sinf(t_sec * 2.8f + (float)i);
+        uint16_t pc = (i & 1) ? th.primary : th.secondary;
+        gfx_fill_circle_aa(fb, ox, oy, r + 4.0f, pc, 55);
+        gfx_fill_circle_aa(fb, ox, oy, r, gfx_rgb565(250, 253, 255), 235);
     }
 }

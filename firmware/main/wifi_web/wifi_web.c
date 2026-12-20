@@ -261,6 +261,8 @@ static esp_err_t h_api_status(httpd_req_t *req) {
         cJSON_AddNumberToObject(cfg, "tz_offset_h", s_cfg->tz_offset_h);
         cJSON_AddNumberToObject(cfg, "scene", (int)s_cfg->scene);
         cJSON_AddNumberToObject(cfg, "theme_id", s_cfg->theme_id);
+        cJSON_AddNumberToObject(cfg, "ambient_style", s_cfg->ambient_style);
+        cJSON_AddBoolToObject(cfg, "sfx_enabled", s_cfg->sfx_enabled);
         cJSON_AddStringToObject(cfg, "memo_title", s_cfg->memo_title);
         cJSON_AddStringToObject(cfg, "memo_sub", s_cfg->memo_sub);
         cJSON_AddStringToObject(cfg, "wifi_ssid", s_cfg->wifi_ssid);
@@ -491,6 +493,13 @@ static esp_err_t h_api_settings_post(httpd_req_t *req) {
     if ((v = cJSON_GetObjectItem(j, "theme_id")) && cJSON_IsNumber(v)) {
         int th = v->valueint;
         if (th >= 0 && th <= 3) s_cfg->theme_id = (uint8_t)th;
+    }
+    if ((v = cJSON_GetObjectItem(j, "ambient_style")) && cJSON_IsNumber(v)) {
+        int st = v->valueint;
+        if (st >= 0 && st <= 2) s_cfg->ambient_style = (uint8_t)st;
+    }
+    if ((v = cJSON_GetObjectItem(j, "sfx_enabled")) && cJSON_IsBool(v)) {
+        s_cfg->sfx_enabled = cJSON_IsTrue(v);
     }
     if ((v = cJSON_GetObjectItem(j, "memo_title")) && cJSON_IsString(v)) {
         snprintf(s_cfg->memo_title, sizeof(s_cfg->memo_title), "%.39s", v->valuestring);

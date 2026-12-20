@@ -28,11 +28,12 @@ board_caps_t board_hal_init(prism_mode_t initial_mode, uint8_t initial_brightnes
         caps.has_rtc   = rtc_pcf85063_init(i2c_bus);
         caps.has_imu   = imu_qmi8658_init(i2c_bus);
         caps.has_touch = touch_cst9220_init(i2c_bus);
+        caps.has_audio = audio_sfx_init(i2c_bus);
     }
 
     buttons_init();
 
-    ESP_LOGI(TAG, "HAL ready: disp=%d pmu=%d rtc=%d imu=%d touch=%d",
-             caps.has_display, caps.has_pmu, caps.has_rtc, caps.has_imu, caps.has_touch);
+    ESP_LOGI(TAG, "HAL ready: disp=%d pmu=%d rtc=%d imu=%d touch=%d audio=%d",
+             caps.has_display, caps.has_pmu, caps.has_rtc, caps.has_imu, caps.has_touch, caps.has_audio);
     return caps;
 }

@@ -12,10 +12,11 @@
 #define LUMI_MAX_MEMO_SUB   48
 
 typedef enum {
-    LUMI_SCENE_PLAYER = 0,  /* .prism clip playback (default) */
-    LUMI_SCENE_CLOCK  = 1,  /* V2: Holographic floating clock */
-    LUMI_SCENE_MEMO   = 2,  /* V2: Holographic neon message board */
-    LUMI_SCENE_COUNT  = 3,
+    LUMI_SCENE_PLAYER  = 0,  /* .prism clip playback (default) */
+    LUMI_SCENE_CLOCK   = 1,  /* V2: Holographic floating clock */
+    LUMI_SCENE_MEMO    = 2,  /* V2: Holographic neon message board */
+    LUMI_SCENE_AMBIENT = 3,  /* V3: Real-time procedural holographic ambient */
+    LUMI_SCENE_COUNT   = 4,
 } lumi_scene_t;
 
 typedef struct {
@@ -29,8 +30,10 @@ typedef struct {
     uint8_t sleep_start_hour;    /* 0..23 */
     uint8_t sleep_end_hour;      /* 0..23 */
     int8_t tz_offset_h;          /* -12..+14, default +8 */
-    lumi_scene_t scene;          /* V2: active display scene */
-    uint8_t theme_id;            /* V2: 0=Cyan, 1=Amber, 2=Violet, 3=White */
+    lumi_scene_t scene;          /* V2/V3: active display scene */
+    uint8_t theme_id;            /* V2/V3: 0=Cyan, 1=Amber, 2=Violet, 3=White */
+    uint8_t ambient_style;       /* V3: 0=Aurora, 1=Starfield, 2=Vinyl */
+    bool sfx_enabled;            /* V3: ES8311 micro-SFX toggle */
     char memo_title[LUMI_MAX_MEMO_TITLE];
     char memo_sub[LUMI_MAX_MEMO_SUB];
     char last_clip[LUMI_MAX_CLIP_NAME];

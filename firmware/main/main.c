@@ -122,6 +122,7 @@ static void hook_get_runtime_info(wifi_runtime_info_t *out) {
 
 static void do_soft_poweroff(uint16_t *fb) {
     ESP_LOGI(TAG, "performing true AXP2101 soft poweroff");
+    audio_sfx_play(AUDIO_SFX_SHUTDOWN);
     if (display_co5300_is_asleep()) display_co5300_wake();
     gfx_render_shutdown(fb);
     display_co5300_flush(fb);
@@ -138,12 +139,14 @@ static void do_soft_poweroff(uint16_t *fb) {
 }
 
 void app_main(void) {
-    ESP_LOGI(TAG, "=== LumiCube V1 booting ===");
+    ESP_LOGI(TAG, "=== LumiCube booting ===");
 
     settings_nvs_init();
     settings_nvs_load(&s_settings);
 
     s_caps = board_hal_init(s_settings.prism_mode, s_settings.brightness);
+    audio_sfx_set_enabled(s_settings.sfx_enabled);
+    audio_sfx_play(AUDIO_SFX_BOOT);
     storage_mgr_init();
 
     size_t fb_bytes = (size_t)PANEL_WIDTH * PANEL_HEIGHT * sizeof(uint16_t);
@@ -190,6 +193,8 @@ void app_main(void) {
             s_req_settings = false;
             display_co5300_set_prism_mode(s_settings.prism_mode);
             display_co5300_set_brightness(s_settings.brightness);
+            audio_sfx_set_enabled(s_settings.sfx_enabled);
+            audio_sfx_play(AUDIO_SFX_MODE);
             show_toast(now_us, "SETTINGS SAVED", NULL);
         }
         if (s_req_reload) {
@@ -235,14 +240,22 @@ void app_main(void) {
             case BTN_EV_KEY3_SHORT:
                 if (s_settings.scene == LUMI_SCENE_PLAYER) {
                     if (prism_player_next(&s_settings, false)) {
+                        audio_sfx_play(AUDIO_SFX_TAP);
                         show_toast(now_us, "NEXT CLIP", prism_player_current_name());
                     } else {
                         show_toast(now_us, "NO CLIPS", "Hold BOOT 1.5s for Wi-Fi");
                     }
+                } else if (s_settings.scene == LUMI_SCENE_AMBIENT) {
+                    static const char *anames[3] = { "AURORA ORBIT", "WARP STARFIELD", "HOLOGRAM VINYL" };
+                    s_settings.ambient_style = (uint8_t)((s_settings.ambient_style + 1) % 3);
+                    settings_nvs_save(&s_settings);
+                    audio_sfx_play(AUDIO_SFX_MODE);
+                    show_toast(now_us, "AMBIENT", anames[s_settings.ambient_style]);
                 } else {
                     static const char *tnames[4] = { "CYAN", "AMBER GOLD", "CYBER VIOLET", "PURE WHITE" };
                     s_settings.theme_id = (uint8_t)((s_settings.theme_id + 1) % 4);
                     settings_nvs_save(&s_settings);
+                    audio_sfx_play(AUDIO_SFX_MODE);
                     show_toast(now_us, "THEME", tnames[s_settings.theme_id]);
                 }
                 break;
@@ -251,6 +264,7 @@ void app_main(void) {
                 s_settings.prism_mode = (prism_mode_t)((s_settings.prism_mode + 1) % PRISM_MODE_COUNT);
                 display_co5300_set_prism_mode(s_settings.prism_mode);
                 settings_nvs_save(&s_settings);
+                audio_sfx_play(AUDIO_SFX_MODE);
                 show_toast(now_us, prism_mode_str(s_settings.prism_mode),
                            s_settings.prism_mode == PRISM_MODE_DIRECT ? "Touch unlocked" : "Touch locked");
                 break;
@@ -259,6 +273,7 @@ void app_main(void) {
                 s_settings.brightness = next_brightness_preset(s_settings.brightness);
                 display_co5300_set_brightness(s_settings.brightness);
                 settings_nvs_save(&s_settings);
+                audio_sfx_play(AUDIO_SFX_BRIGHT);
                 char bstr[24];
                 snprintf(bstr, sizeof(bstr), "%s (%u%%)",
                          brightness_label(s_settings.brightness),
@@ -289,7 +304,14 @@ void app_main(void) {
         /* 4. Poll IMU tap & CST9220 touch when awake */
         if (!display_co5300_is_asleep()) {
             if (s_settings.tap_enabled && imu_qmi8658_poll_tap(now_us, s_settings.tap_sensitivity)) {
-                if (prism_player_next(&s_settings, false)) {
+                if (s_settings.scene == LUMI_SCENE_AMBIENT) {
+                    static const char *anames[3] = { "AURORA ORBIT", "WARP STARFIELD", "HOLOGRAM VINYL" };
+                    s_settings.ambient_style = (uint8_t)((s_settings.ambient_style + 1) % 3);
+                    settings_nvs_save(&s_settings);
+                    audio_sfx_play(AUDIO_SFX_TAP);
+                    show_toast(now_us, "TAP -> AMBIENT", anames[s_settings.ambient_style]);
+                } else if (prism_player_next(&s_settings, false)) {
+                    audio_sfx_play(AUDIO_SFX_TAP);
                     show_toast(now_us, "TAP -> NEXT", prism_player_current_name());
                 }
             }
@@ -348,6 +370,9 @@ void app_main(void) {
                 period_us = 50000; /* 20 fps */
             } else if (s_settings.scene == LUMI_SCENE_MEMO) {
                 gfx_render_memo(fb, t_sec, s_settings.memo_title, s_settings.memo_sub, s_settings.theme_id);
+                period_us = 40000; /* 25 fps */
+            } else if (s_settings.scene == LUMI_SCENE_AMBIENT) {
+                gfx_render_ambient(fb, t_sec, s_settings.ambient_style, s_settings.theme_id);
                 period_us = 40000; /* 25 fps */
             } else if (!prism_player_step(fb, now_us, &s_settings, &period_us)) {
                 /* No clips loaded: render built-in procedural holographic standby animation */

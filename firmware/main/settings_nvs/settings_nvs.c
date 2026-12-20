@@ -21,6 +21,8 @@ static void set_defaults(lumi_settings_t *s) {
     s->tz_offset_h         = 8;
     s->scene               = LUMI_SCENE_PLAYER;
     s->theme_id            = 0;
+    s->ambient_style       = 0;
+    s->sfx_enabled         = true;
     strncpy(s->memo_title, "FOCUS", sizeof(s->memo_title) - 1);
     strncpy(s->memo_sub, "LUMICUBE", sizeof(s->memo_sub) - 1);
 }
@@ -89,6 +91,12 @@ void settings_nvs_load(lumi_settings_t *out) {
     if (nvs_get_u8(h, "theme_id", &u8) == ESP_OK && u8 <= 3) {
         out->theme_id = u8;
     }
+    if (nvs_get_u8(h, "amb_sty", &u8) == ESP_OK && u8 <= 2) {
+        out->ambient_style = u8;
+    }
+    if (nvs_get_u8(h, "sfx_en", &u8) == ESP_OK) {
+        out->sfx_enabled = (u8 != 0);
+    }
 
     char tmp[LUMI_MAX_MEMO_SUB];
     read_str(h, "memo_t", tmp, sizeof(out->memo_title));
@@ -124,6 +132,8 @@ void settings_nvs_save(const lumi_settings_t *in) {
     nvs_set_i8(h, "tz_off", in->tz_offset_h);
     nvs_set_u8(h, "scene", (uint8_t)in->scene);
     nvs_set_u8(h, "theme_id", in->theme_id);
+    nvs_set_u8(h, "amb_sty", in->ambient_style);
+    nvs_set_u8(h, "sfx_en", in->sfx_enabled ? 1 : 0);
     nvs_set_str(h, "memo_t", in->memo_title);
     nvs_set_str(h, "memo_s", in->memo_sub);
     nvs_set_str(h, "last_clip", in->last_clip);

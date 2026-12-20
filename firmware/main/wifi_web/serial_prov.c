@@ -175,6 +175,8 @@ static void handle_lumi_get(void) {
     cJSON_AddNumberToObject(j, "sleep_end_hour", s_cfg->sleep_end_hour);
     cJSON_AddNumberToObject(j, "scene", (int)s_cfg->scene);
     cJSON_AddNumberToObject(j, "theme_id", s_cfg->theme_id);
+    cJSON_AddNumberToObject(j, "ambient_style", s_cfg->ambient_style);
+    cJSON_AddBoolToObject(j, "sfx_enabled", s_cfg->sfx_enabled);
     cJSON_AddStringToObject(j, "memo_title", s_cfg->memo_title);
     cJSON_AddStringToObject(j, "memo_sub", s_cfg->memo_sub);
     cJSON_AddStringToObject(j, "wifi_ssid", s_cfg->wifi_ssid);
@@ -235,6 +237,12 @@ static void handle_lumi_set(const char *json_str) {
     }
     if ((v = cJSON_GetObjectItem(j, "theme_id")) && cJSON_IsNumber(v)) {
         if (v->valueint >= 0 && v->valueint <= 3) s_cfg->theme_id = (uint8_t)v->valueint;
+    }
+    if ((v = cJSON_GetObjectItem(j, "ambient_style")) && cJSON_IsNumber(v)) {
+        if (v->valueint >= 0 && v->valueint <= 2) s_cfg->ambient_style = (uint8_t)v->valueint;
+    }
+    if ((v = cJSON_GetObjectItem(j, "sfx_enabled")) && cJSON_IsBool(v)) {
+        s_cfg->sfx_enabled = cJSON_IsTrue(v);
     }
     if ((v = cJSON_GetObjectItem(j, "memo_title")) && cJSON_IsString(v)) {
         snprintf(s_cfg->memo_title, sizeof(s_cfg->memo_title), "%.39s", v->valuestring);
