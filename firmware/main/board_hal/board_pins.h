@@ -38,12 +38,14 @@
 #define PIN_RTC_INT          13
 #define I2C_ADDR_PCF85063    0x51
 
-/* Audio Codec: ES8311 (I2C + I2S) & Speaker PA */
+/* Audio Codec: ES8311 (DAC) + ES7210 (Dual-Mic ADC) over shared I2C + I2S0 */
 #define I2C_ADDR_ES8311      0x18
+#define I2C_ADDR_ES7210      0x40
 #define PIN_I2S_MCLK         42
 #define PIN_I2S_BCLK         9
 #define PIN_I2S_LRCK         45
 #define PIN_I2S_DOUT         8
+#define PIN_I2S_DIN          10
 #define PIN_AUDIO_PA         46
 
 /* microSD Card Slot (1-bit SDMMC) */

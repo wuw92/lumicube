@@ -12,6 +12,7 @@ idf_component_register(
         "board_hal/buttons.c"
         "storage_mgr/storage_mgr.c"
         "prism_player/gfx.c"
+        "prism_player/holocore.c"
         "prism_player/prism_player.c"
         "wifi_web/wifi_web.c"
         "wifi_web/serial_prov.c"

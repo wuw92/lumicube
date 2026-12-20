@@ -119,6 +119,7 @@ canvas#prevCanvas{width:280px;height:280px;max-width:100%;background:#000;border
             <option value="1">全息悬浮时钟</option>
             <option value="2">全息霓虹留言板</option>
             <option value="3">全息实时动态光效</option>
+            <option value="4">HoloCore 悬浮声光核心 (V4)</option>
           </select>
         </div>
         <div class="field">
@@ -151,6 +152,15 @@ canvas#prevCanvas{width:280px;height:280px;max-width:100%;background:#000;border
           <button class="btn-sm" onclick="setMemoPreset('MEETING','ON CALL')">MEETING</button>
           <button class="btn-sm" onclick="setMemoPreset('BUSY','DO NOT DISTURB')">BUSY</button>
           <button class="btn-sm" onclick="setMemoPreset('CHILL','RELAX MODE')">CHILL</button>
+        </div>
+      </div>
+      <div id="holoBox" style="display:none;margin-bottom:10px">
+        <div class="sub" style="margin-bottom:6px">声光引力核心：实时响应双麦克风声场方向 + 桌面轻敲/晃动惯性；支持 Webhook <code>POST /api/signal</code> 推送环境信号：</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn-sm" onclick="sendSignal('CI PASSED','green',15)">测试: CI 通过</button>
+          <button class="btn-sm" onclick="sendSignal('AGENT READY','amber',15)">测试: Agent 完成</button>
+          <button class="btn-sm" onclick="sendSignal('BUILD FAIL','red',15)">测试: 构建失败</button>
+          <button class="btn-sm" onclick="sendSignal('','cyan',0)">清除信标</button>
         </div>
       </div>
       <button class="btn-pri" onclick="saveScene()" style="width:100%">应用显示场景</button>
@@ -740,6 +750,13 @@ function toggleSceneBoxes(){
   const v=$('cfgScene').value;
   $('memoBox').style.display=(v==='2')?'block':'none';
   $('ambientBox').style.display=(v==='3')?'block':'none';
+  $('holoBox').style.display=(v==='4')?'block':'none';
+}
+async function sendSignal(label,color,ttl){
+  try{
+    await api('/api/signal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({label,color,ttl_sec:ttl,sfx:ttl>0})});
+    toast(ttl>0?('已推送信标: '+label):'已清除信标');
+  }catch(e){toast('推送失败: '+e.message);}
 }
 function setMemoPreset(t,s){
   $('cfgMemoT').value=t;$('cfgMemoS').value=s;

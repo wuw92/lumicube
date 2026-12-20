@@ -12,6 +12,7 @@
 #include "storage_mgr.h"
 #include "prism_player.h"
 #include "gfx.h"
+#include "holocore.h"
 #include "wifi_web.h"
 #include "serial_prov.h"
 
@@ -31,6 +32,15 @@ static volatile bool s_req_reboot = false;
 static volatile bool s_req_poweroff = false;
 static volatile bool s_req_play = false;
 static char s_req_play_name[LUMI_MAX_CLIP_NAME];
+
+/* V4: HoloCore state & Webhook Signal Beacon */
+static holocore_state_t s_holocore;
+static volatile bool s_req_signal = false;
+static char s_sig_label[40];
+static uint16_t s_sig_color = 0;
+static int s_sig_ttl_s = 0;
+static bool s_sig_sfx = false;
+static int64_t s_sig_until_us = 0;
 
 static int64_t s_hud_until_us = 0;
 static int64_t s_toast_until_us = 0;
@@ -99,6 +109,14 @@ static void hook_play_clip(const char *clip_name) {
 
 static void hook_settings_changed(void) {
     s_req_settings = true;
+}
+
+static void hook_signal(const char *label, uint16_t color_rgb565, int ttl_sec, bool play_sfx) {
+    snprintf(s_sig_label, sizeof(s_sig_label), "%.39s", label ? label : "SIGNAL");
+    s_sig_color = color_rgb565;
+    s_sig_ttl_s = ttl_sec;
+    s_sig_sfx = play_sfx;
+    s_req_signal = true;
 }
 
 static void hook_reboot(void) {
@@ -173,6 +191,7 @@ void app_main(void) {
         .on_clips_changed      = hook_clips_changed,
         .on_play_clip          = hook_play_clip,
         .on_settings_changed   = hook_settings_changed,
+        .on_signal             = hook_signal,
         .on_request_reboot     = hook_reboot,
         .on_request_poweroff   = hook_poweroff,
         .get_runtime_info      = hook_get_runtime_info,
@@ -184,12 +203,28 @@ void app_main(void) {
     };
     serial_prov_start(&s_settings, &sp_hooks);
 
+    holocore_init(&s_holocore);
     int64_t next_frame_us = esp_timer_get_time();
+    int64_t last_frame_us = next_frame_us;
 
     while (1) {
         int64_t now_us = esp_timer_get_time();
 
         /* 1. Process remote requests from Web UI */
+        if (s_req_signal) {
+            s_req_signal = false;
+            if (s_sig_ttl_s <= 0) {
+                s_sig_until_us = 0;
+            } else {
+                s_sig_until_us = now_us + (int64_t)s_sig_ttl_s * 1000000LL;
+                if (display_co5300_is_asleep()) {
+                    display_co5300_wake();
+                    s_manual_wake = true;
+                }
+                holocore_trigger_ripple(&s_holocore, s_sig_color);
+                if (s_sig_sfx) audio_sfx_play(AUDIO_SFX_MODE);
+            }
+        }
         if (s_req_poweroff) {
             do_soft_poweroff(fb);
         }
@@ -259,6 +294,9 @@ void app_main(void) {
                     static const char *tnames[4] = { "CYAN", "AMBER GOLD", "CYBER VIOLET", "PURE WHITE" };
                     s_settings.theme_id = (uint8_t)((s_settings.theme_id + 1) % 4);
                     settings_nvs_save(&s_settings);
+                    if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
+                        holocore_trigger_ripple(&s_holocore, 0);
+                    }
                     audio_sfx_play(AUDIO_SFX_MODE);
                     show_toast(now_us, "THEME", tnames[s_settings.theme_id]);
                 }
@@ -308,7 +346,10 @@ void app_main(void) {
         /* 4. Poll IMU tap & CST9220 touch when awake */
         if (!display_co5300_is_asleep()) {
             if (s_settings.tap_enabled && imu_qmi8658_poll_tap(now_us, s_settings.tap_sensitivity)) {
-                if (s_settings.scene == LUMI_SCENE_AMBIENT) {
+                if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
+                    holocore_trigger_ripple(&s_holocore, 0);
+                    audio_sfx_play(AUDIO_SFX_TAP);
+                } else if (s_settings.scene == LUMI_SCENE_AMBIENT) {
                     cycle_ambient_style(now_us, "TAP -> AMBIENT", AUDIO_SFX_TAP);
                 } else if (prism_player_next(&s_settings, false)) {
                     audio_sfx_play(AUDIO_SFX_TAP);
@@ -354,8 +395,19 @@ void app_main(void) {
         }
 
         if (display_co5300_is_asleep()) {
+            if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
+                audio_mic_state_t mic_wake;
+                audio_mic_get_state(&mic_wake);
+                if (mic_wake.peak_pulse > 0.85f) {
+                    display_co5300_wake();
+                    s_manual_wake = true;
+                    holocore_trigger_ripple(&s_holocore, 0);
+                    continue;
+                }
+            }
             vTaskDelay(pdMS_TO_TICKS(50));
             next_frame_us = esp_timer_get_time();
+            last_frame_us = next_frame_us;
             continue;
         }
 
@@ -364,8 +416,33 @@ void app_main(void) {
             int64_t period_us = 55555;
             wifi_status_t wst = wifi_web_get_status();
             float t_sec = (float)now_us / 1000000.0f;
+            float dt_sec = (float)(now_us - last_frame_us) / 1000000.0f;
+            if (dt_sec < 0.005f || dt_sec > 0.15f) dt_sec = 0.04f;
+            last_frame_us = now_us;
 
-            if (s_settings.scene == LUMI_SCENE_CLOCK) {
+            if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
+                audio_mic_state_t mic;
+                audio_mic_get_state(&mic);
+                float ix = 0.0f, iy = 0.0f, iz = 0.0f;
+                imu_qmi8658_get_motion(&ix, &iy, &iz);
+                bool sig_on = (now_us < s_sig_until_us);
+                holocore_input_t hin = {
+                    .mic_energy    = mic.energy,
+                    .mic_bass      = mic.bass,
+                    .mic_pan       = mic.pan,
+                    .mic_pulse     = mic.peak_pulse,
+                    .imu_ax        = ix,
+                    .imu_ay        = iy,
+                    .imu_az        = iz,
+                    .theme_id      = s_settings.theme_id,
+                    .rtc           = &rtc,
+                    .signal_active = sig_on,
+                    .signal_color  = s_sig_color,
+                    .signal_label  = sig_on ? s_sig_label : NULL,
+                };
+                holocore_step_and_render(&s_holocore, fb, dt_sec, t_sec, &hin);
+                period_us = 40000; /* 25 fps */
+            } else if (s_settings.scene == LUMI_SCENE_CLOCK) {
                 gfx_render_clock(fb, t_sec, &rtc, &bat, s_settings.theme_id);
                 period_us = 50000; /* 20 fps */
             } else if (s_settings.scene == LUMI_SCENE_MEMO) {

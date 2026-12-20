@@ -474,6 +474,46 @@ static esp_err_t h_api_wifi_post(httpd_req_t *req) {
     return ESP_OK;
 }
 
+static uint16_t parse_signal_color(const char *s) {
+    if (!s || !s[0]) return (uint16_t)(((75 & 0xF8u) << 8) | ((235 & 0xFCu) << 3) | (255 >> 3));
+    if (s[0] == '#' && strlen(s) == 7) {
+        unsigned r = 0, g = 0, b = 0;
+        if (sscanf(s + 1, "%02x%02x%02x", &r, &g, &b) == 3) {
+            return (uint16_t)(((r & 0xF8u) << 8) | ((g & 0xFCu) << 3) | (b >> 3));
+        }
+    }
+    if (strcasecmp(s, "amber") == 0 || strcasecmp(s, "yellow") == 0)
+        return (uint16_t)(((255 & 0xF8u) << 8) | ((195 & 0xFCu) << 3) | (70 >> 3));
+    if (strcasecmp(s, "red") == 0 || strcasecmp(s, "error") == 0)
+        return (uint16_t)(((255 & 0xF8u) << 8) | ((82 & 0xFCu) << 3) | (82 >> 3));
+    if (strcasecmp(s, "green") == 0 || strcasecmp(s, "ok") == 0)
+        return (uint16_t)(((70 & 0xF8u) << 8) | ((240 & 0xFCu) << 3) | (145 >> 3));
+    if (strcasecmp(s, "violet") == 0 || strcasecmp(s, "purple") == 0)
+        return (uint16_t)(((205 & 0xF8u) << 8) | ((125 & 0xFCu) << 3) | (255 >> 3));
+    if (strcasecmp(s, "white") == 0)
+        return (uint16_t)(((245 & 0xF8u) << 8) | ((250 & 0xFCu) << 3) | (255 >> 3));
+    return (uint16_t)(((75 & 0xF8u) << 8) | ((235 & 0xFCu) << 3) | (255 >> 3));
+}
+
+static esp_err_t h_api_signal(httpd_req_t *req) {
+    cJSON *j = read_json_body(req);
+    if (!j) return send_err(req, 400, "invalid json");
+    cJSON *lbl = cJSON_GetObjectItem(j, "label");
+    cJSON *col = cJSON_GetObjectItem(j, "color");
+    cJSON *ttl = cJSON_GetObjectItem(j, "ttl_sec");
+    cJSON *sfx = cJSON_GetObjectItem(j, "sfx");
+
+    const char *label = (lbl && cJSON_IsString(lbl)) ? lbl->valuestring : "SIGNAL";
+    uint16_t c565 = parse_signal_color((col && cJSON_IsString(col)) ? col->valuestring : "amber");
+    int ttl_sec = (ttl && cJSON_IsNumber(ttl)) ? ttl->valueint : 20;
+    if (ttl_sec < 0) ttl_sec = 0; else if (ttl_sec > 3600) ttl_sec = 3600;
+    bool play_sfx = (sfx && cJSON_IsBool(sfx)) ? cJSON_IsTrue(sfx) : true;
+
+    if (s_hooks.on_signal) s_hooks.on_signal(label, c565, ttl_sec, play_sfx);
+    cJSON_Delete(j);
+    return send_ok(req);
+}
+
 static esp_err_t h_api_reboot(httpd_req_t *req) {
     send_ok(req);
     if (s_hooks.on_request_reboot) s_hooks.on_request_reboot();
@@ -510,6 +550,7 @@ static void start_http_server(void) {
         { "/api/clips/toggle",   HTTP_POST, h_api_clips_toggle,  NULL },
         { "/api/settings",       HTTP_GET,  h_api_status,        NULL },
         { "/api/settings",       HTTP_POST, h_api_settings_post, NULL },
+        { "/api/signal",         HTTP_POST, h_api_signal,        NULL },
         { "/api/wifi",           HTTP_POST, h_api_wifi_post,     NULL },
         { "/api/system/reboot",  HTTP_POST, h_api_reboot,        NULL },
         { "/api/system/poweroff",HTTP_POST, h_api_poweroff,      NULL },

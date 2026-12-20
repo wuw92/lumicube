@@ -22,6 +22,7 @@ static i2c_master_dev_handle_t s_dev;
 static int64_t s_next_poll_us;
 static int64_t s_cooldown_until_us;
 static float s_lpf[3];
+static float s_last_delta_g[3];
 static int s_samples;
 
 static bool wr8(uint8_t reg, uint8_t val) {
@@ -112,6 +113,7 @@ bool imu_qmi8658_poll_tap(int64_t now_us, uint8_t sensitivity) {
     for (int i = 0; i < 3; i++) {
         if (a[i] <= -32000 || a[i] >= 32000) continue;
         float diff = (float)a[i] - s_lpf[i];
+        s_last_delta_g[i] = diff / 16384.0f; /* +-2g full scale = 16384 LSB/g */
         int ad = (int)(diff < 0.0f ? -diff : diff);
         jerk_sum += ad;
         s_lpf[i] = s_lpf[i] * 0.82f + (float)a[i] * 0.18f;
@@ -130,4 +132,14 @@ bool imu_qmi8658_poll_tap(int64_t now_us, uint8_t sensitivity) {
         return true;
     }
     return false;
+}
+
+void imu_qmi8658_get_motion(float *dx_g, float *dy_g, float *dz_g) {
+    if (dx_g) *dx_g = s_last_delta_g[0];
+    if (dy_g) *dy_g = s_last_delta_g[1];
+    if (dz_g) *dz_g = s_last_delta_g[2];
+    /* Decay slightly after read so impulse feels crisp even if IMU poll is slower */
+    s_last_delta_g[0] *= 0.85f;
+    s_last_delta_g[1] *= 0.85f;
+    s_last_delta_g[2] *= 0.85f;
 }

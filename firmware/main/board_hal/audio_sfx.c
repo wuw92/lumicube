@@ -5,6 +5,7 @@
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -15,14 +16,61 @@ static const char *TAG = "audio_sfx";
 #define SFX_BUF_SAMPLES  256
 
 static i2c_master_dev_handle_t s_es8311 = NULL;
+static i2c_master_dev_handle_t s_es7210 = NULL;
 static i2s_chan_handle_t s_tx_chan = NULL;
+static i2s_chan_handle_t s_rx_chan = NULL;
 static QueueHandle_t s_queue = NULL;
 static bool s_ready = false;
 static volatile bool s_enabled = true;
+static volatile bool s_tx_busy = false;
+static portMUX_TYPE s_mic_mux = portMUX_INITIALIZER_UNLOCKED;
+static audio_mic_state_t s_mic_state = { 0 };
 
 static esp_err_t es_wr(uint8_t reg, uint8_t val) {
     uint8_t buf[2] = { reg, val };
     return i2c_master_transmit(s_es8311, buf, 2, 50);
+}
+
+static esp_err_t es7210_wr(uint8_t reg, uint8_t val) {
+    uint8_t buf[2] = { reg, val };
+    return i2c_master_transmit(s_es7210, buf, 2, 50);
+}
+
+static bool es7210_setup_16k(void) {
+    /*
+     * Minimal ES7210 dual-mic (MIC1=L, MIC2=R) init for 16 kHz 16-bit I2S slave,
+     * MCLK = 256 * Fs = 4.096 MHz, +24 dB analog mic gain.
+     */
+    static const uint8_t seq[][2] = {
+        { 0x00, 0xFF }, /* Reset */
+        { 0x00, 0x41 }, /* Power on */
+        { 0x01, 0x3F }, /* Enable clocks */
+        { 0x02, 0x01 }, /* ADC div = 1 (256 Fs) */
+        { 0x03, 0x04 }, /* MCLK/LRCK ratio */
+        { 0x04, 0x01 }, /* LRCK div H */
+        { 0x05, 0x00 }, /* LRCK div L (256) */
+        { 0x06, 0x00 }, /* Power down off */
+        { 0x07, 0x20 }, /* OSR */
+        { 0x08, 0x10 }, /* Slave mode */
+        { 0x11, 0x60 }, /* SDP: I2S 16-bit */
+        { 0x12, 0x00 }, /* Normal stereo (MIC1/MIC2) */
+        { 0x40, 0x42 }, /* Analog power */
+        { 0x41, 0x70 }, /* MIC12 bias */
+        { 0x42, 0x70 }, /* MIC34 bias */
+        { 0x43, 0x1A }, /* MIC1 gain +24dB */
+        { 0x44, 0x1A }, /* MIC2 gain +24dB */
+        { 0x47, 0x08 }, /* MIC1 power on */
+        { 0x48, 0x08 }, /* MIC2 power on */
+        { 0x4B, 0x00 }, /* Enable ADC12 */
+        { 0x00, 0x71 }, /* Start state machine */
+    };
+    for (size_t i = 0; i < sizeof(seq) / sizeof(seq[0]); i++) {
+        if (es7210_wr(seq[i][0], seq[i][1]) != ESP_OK) {
+            return false;
+        }
+        if (i == 0) vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    return true;
 }
 
 static bool es8311_setup_16k(void) {
@@ -111,6 +159,7 @@ static void sfx_task(void *arg) {
     while (xQueueReceive(s_queue, &id, portMAX_DELAY) == pdTRUE) {
         if (!s_enabled || !s_tx_chan) continue;
 
+        s_tx_busy = true;
         pa_set(true);
         vTaskDelay(pdMS_TO_TICKS(6));
 
@@ -136,6 +185,99 @@ static void sfx_task(void *arg) {
 
         play_silence(15);
         pa_set(false);
+        vTaskDelay(pdMS_TO_TICKS(40));
+        s_tx_busy = false;
+    }
+}
+
+static void mic_task(void *arg) {
+    (void)arg;
+    int16_t buf[SFX_BUF_SAMPLES * 2];
+    float floor_rms = 180.0f;
+    float smooth_energy = 0.0f;
+    float smooth_bass = 0.0f;
+    float smooth_pan = 0.0f;
+    float pulse = 0.0f;
+    float lp_l = 0.0f, lp_r = 0.0f;
+
+    while (1) {
+        size_t bytes_read = 0;
+        if (i2s_channel_read(s_rx_chan, buf, sizeof(buf), &bytes_read, pdMS_TO_TICKS(100)) != ESP_OK ||
+            bytes_read < 64) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+        if (s_tx_busy) {
+            pulse *= 0.85f;
+            continue;
+        }
+
+        int n = (int)(bytes_read / 4);
+        double sum_l = 0.0, sum_r = 0.0, sum_bass = 0.0;
+        for (int i = 0; i < n; i++) {
+            float l = (float)buf[i * 2];
+            float r = (float)buf[i * 2 + 1];
+            sum_l += (double)(l * l);
+            sum_r += (double)(r * r);
+            /* Simple ~250 Hz 1-pole lowpass for bass/beat envelope */
+            lp_l = lp_l * 0.90f + l * 0.10f;
+            lp_r = lp_r * 0.90f + r * 0.10f;
+            float bm = 0.5f * (lp_l + lp_r);
+            sum_bass += (double)(bm * bm);
+        }
+
+        float rms_l = sqrtf((float)(sum_l / (double)n));
+        float rms_r = sqrtf((float)(sum_r / (double)n));
+        float rms = 0.5f * (rms_l + rms_r);
+        float rms_b = sqrtf((float)(sum_bass / (double)n));
+
+        /* Slowly adapt quiet room noise floor */
+        if (rms < floor_rms * 1.4f) {
+            floor_rms = floor_rms * 0.992f + rms * 0.008f;
+        } else {
+            floor_rms = floor_rms * 0.999f + rms * 0.001f;
+        }
+        if (floor_rms < 80.0f) floor_rms = 80.0f;
+
+        float above = (rms - floor_rms * 1.15f) / 2600.0f;
+        if (above < 0.0f) above = 0.0f;
+        if (above > 1.0f) above = 1.0f;
+
+        float bass_n = (rms_b - floor_rms * 0.6f) / 1800.0f;
+        if (bass_n < 0.0f) bass_n = 0.0f;
+        if (bass_n > 1.0f) bass_n = 1.0f;
+
+        /* Transient clap / snap detector */
+        if (above > smooth_energy + 0.24f && above > 0.28f) {
+            pulse = 1.0f;
+        } else {
+            pulse *= 0.86f;
+        }
+
+        smooth_energy = smooth_energy * 0.72f + above * 0.28f;
+        smooth_bass   = smooth_bass   * 0.75f + bass_n * 0.25f;
+
+        /* Left/Right dual-mic energy pan (-1..+1) when sound is clearly present */
+        if (above > 0.08f && (rms_l + rms_r) > 100.0f) {
+            float raw_pan = (rms_r - rms_l) / (rms_l + rms_r) * 2.4f;
+            if (raw_pan < -1.0f) raw_pan = -1.0f;
+            if (raw_pan > 1.0f)  raw_pan = 1.0f;
+            smooth_pan = smooth_pan * 0.80f + raw_pan * 0.20f;
+        } else {
+            smooth_pan *= 0.95f;
+        }
+
+        int64_t now = esp_timer_get_time();
+        portENTER_CRITICAL(&s_mic_mux);
+        s_mic_state.valid = true;
+        s_mic_state.energy = smooth_energy;
+        s_mic_state.bass = smooth_bass;
+        s_mic_state.pan = smooth_pan;
+        s_mic_state.peak_pulse = pulse;
+        if (above > 0.07f) {
+            s_mic_state.last_active_us = now;
+        }
+        portEXIT_CRITICAL(&s_mic_mux);
     }
 }
 
@@ -166,9 +308,21 @@ bool audio_sfx_init(i2c_master_bus_handle_t bus) {
         return false;
     }
 
+    bool has_mic = (i2c_master_probe(bus, I2C_ADDR_ES7210, 50) == ESP_OK);
+    if (has_mic) {
+        i2c_device_config_t mic_cfg = {
+            .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+            .device_address = I2C_ADDR_ES7210,
+            .scl_speed_hz = I2C_BUS_FREQ_HZ,
+        };
+        if (i2c_master_bus_add_device(bus, &mic_cfg, &s_es7210) != ESP_OK) {
+            has_mic = false;
+        }
+    }
+
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     chan_cfg.auto_clear = true;
-    if (i2s_new_channel(&chan_cfg, &s_tx_chan, NULL) != ESP_OK) {
+    if (i2s_new_channel(&chan_cfg, &s_tx_chan, has_mic ? &s_rx_chan : NULL) != ESP_OK) {
         ESP_LOGW(TAG, "I2S channel alloc failed");
         return false;
     }
@@ -181,7 +335,7 @@ bool audio_sfx_init(i2c_master_bus_handle_t bus) {
             .bclk = PIN_I2S_BCLK,
             .ws   = PIN_I2S_LRCK,
             .dout = PIN_I2S_DOUT,
-            .din  = I2S_GPIO_UNUSED,
+            .din  = has_mic ? PIN_I2S_DIN : I2S_GPIO_UNUSED,
             .invert_flags = { .mclk_inv = false, .bclk_inv = false, .ws_inv = false },
         },
     };
@@ -189,13 +343,25 @@ bool audio_sfx_init(i2c_master_bus_handle_t bus) {
 
     if (i2s_channel_init_std_mode(s_tx_chan, &std_cfg) != ESP_OK ||
         i2s_channel_enable(s_tx_chan) != ESP_OK) {
-        ESP_LOGW(TAG, "I2S std init/enable failed");
+        ESP_LOGW(TAG, "I2S TX std init/enable failed");
         return false;
     }
 
     if (!es8311_setup_16k()) {
         ESP_LOGW(TAG, "ES8311 register setup failed");
         return false;
+    }
+
+    if (has_mic && s_rx_chan) {
+        if (i2s_channel_init_std_mode(s_rx_chan, &std_cfg) == ESP_OK &&
+            i2s_channel_enable(s_rx_chan) == ESP_OK &&
+            es7210_setup_16k()) {
+            s_mic_state.last_active_us = esp_timer_get_time();
+            xTaskCreate(mic_task, "audio_mic", 4096, NULL, 2, NULL);
+            ESP_LOGI(TAG, "ES7210 dual-mic ready (DIN=GPIO%d)", PIN_I2S_DIN);
+        } else {
+            ESP_LOGW(TAG, "ES7210 init failed, continuing with SFX only");
+        }
     }
 
     s_queue = xQueueCreate(4, sizeof(audio_sfx_id_t));
@@ -214,4 +380,11 @@ void audio_sfx_set_enabled(bool enabled) {
 void audio_sfx_play(audio_sfx_id_t id) {
     if (!s_ready || !s_enabled || !s_queue) return;
     xQueueSend(s_queue, &id, 0);
+}
+
+void audio_mic_get_state(audio_mic_state_t *out) {
+    if (!out) return;
+    portENTER_CRITICAL(&s_mic_mux);
+    *out = s_mic_state;
+    portEXIT_CRITICAL(&s_mic_mux);
 }
