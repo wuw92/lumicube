@@ -4,6 +4,7 @@
 #include <stdbool.h>
 
 #define DEBOUNCE_US       25000
+#define DOUBLE_CLICK_US   320000   /* 0.32 s */
 #define KEY3_LONG_US      1000000  /* 1.0 s */
 #define BOOT_LONG_US      1500000  /* 1.5 s */
 
@@ -11,12 +12,15 @@ typedef struct {
     int gpio;
     int64_t long_us;
     button_event_t ev_short;
+    button_event_t ev_double;
     button_event_t ev_long;
     bool raw_prev;
     bool stable_down;
     bool long_fired;
+    bool pending_short;
     int64_t raw_change_us;
     int64_t press_start_us;
+    int64_t first_release_us;
 } btn_state_t;
 
 static btn_state_t s_btns[2] = {
@@ -24,12 +28,14 @@ static btn_state_t s_btns[2] = {
         .gpio = PIN_BTN_KEY3,
         .long_us = KEY3_LONG_US,
         .ev_short = BTN_EV_KEY3_SHORT,
+        .ev_double = BTN_EV_KEY3_DOUBLE,
         .ev_long = BTN_EV_KEY3_LONG,
     },
     {
         .gpio = PIN_BTN_BOOT,
         .long_us = BOOT_LONG_US,
         .ev_short = BTN_EV_BOOT_SHORT,
+        .ev_double = BTN_EV_NONE,
         .ev_long = BTN_EV_BOOT_LONG,
     },
 };
@@ -58,12 +64,27 @@ static button_event_t poll_one(btn_state_t *b, int64_t now_us) {
             b->press_start_us = now_us;
             b->long_fired = false;
         } else if (!b->long_fired) {
-            return b->ev_short;
+            if (b->ev_double != BTN_EV_NONE) {
+                if (b->pending_short && (now_us - b->first_release_us) <= DOUBLE_CLICK_US) {
+                    b->pending_short = false;
+                    return b->ev_double;
+                }
+                b->pending_short = true;
+                b->first_release_us = now_us;
+            } else {
+                return b->ev_short;
+            }
         }
+    }
+
+    if (b->pending_short && !b->stable_down && (now_us - b->first_release_us) > DOUBLE_CLICK_US) {
+        b->pending_short = false;
+        return b->ev_short;
     }
 
     if (b->stable_down && !b->long_fired && (now_us - b->press_start_us) >= b->long_us) {
         b->long_fired = true;
+        b->pending_short = false;
         return b->ev_long;
     }
 

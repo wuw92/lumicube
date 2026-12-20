@@ -5,6 +5,7 @@
 typedef enum {
     BTN_EV_NONE = 0,
     BTN_EV_KEY3_SHORT,
+    BTN_EV_KEY3_DOUBLE,  /* double-click within 320ms */
     BTN_EV_KEY3_LONG,    /* 1.0s */
     BTN_EV_BOOT_SHORT,
     BTN_EV_BOOT_LONG,    /* 1.5s */

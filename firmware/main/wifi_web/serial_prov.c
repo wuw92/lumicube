@@ -160,6 +160,23 @@ static void handle_improv_rpc(const uint8_t *data, uint8_t len) {
     improv_send_error(IMPROV_ERR_UNKNOWN);
 }
 
+static void write_lumi_ok_json(cJSON *j) {
+    char *s = cJSON_PrintUnformatted(j);
+    if (!s) return;
+    size_t slen = strlen(s);
+    size_t total = slen + 10; /* "\nLUMI_OK " + s + "\n" */
+    char *buf = malloc(total + 1);
+    if (buf) {
+        buf[0] = '\n';
+        memcpy(buf + 1, "LUMI_OK ", 8);
+        memcpy(buf + 9, s, slen);
+        buf[9 + slen] = '\n';
+        write_raw((const uint8_t *)buf, total);
+        free(buf);
+    }
+    free(s);
+}
+
 static void handle_lumi_scan(void) {
     wifi_scan_ap_t aps[16];
     int n = wifi_web_scan_sync(aps, 16);
@@ -172,13 +189,8 @@ static void handle_lumi_scan(void) {
         cJSON_AddBoolToObject(o, "sec", aps[i].secure);
         cJSON_AddItemToArray(arr, o);
     }
-    char *s = cJSON_PrintUnformatted(j);
+    write_lumi_ok_json(j);
     cJSON_Delete(j);
-    if (s) {
-        write_raw((const uint8_t *)"LUMI_OK ", 8);
-        write_line(s);
-        free(s);
-    }
 }
 
 static void handle_lumi_get(void) {
@@ -189,13 +201,8 @@ static void handle_lumi_get(void) {
     cJSON_AddBoolToObject(j, "wifi_active", ws.active);
     cJSON_AddStringToObject(j, "ip", ws.ip);
 
-    char *s = cJSON_PrintUnformatted(j);
+    write_lumi_ok_json(j);
     cJSON_Delete(j);
-    if (s) {
-        write_raw((const uint8_t *)"LUMI_OK ", 8);
-        write_line(s);
-        free(s);
-    }
 }
 
 static void handle_lumi_set(const char *json_str) {
@@ -230,12 +237,13 @@ static void handle_lumi_set(const char *json_str) {
     if (connect_wifi) {
         char ip[24] = { 0 };
         bool ok = wifi_web_connect_sta_sync(new_ssid, new_pass, ip, sizeof(ip), 15000);
-        char resp[96];
-        snprintf(resp, sizeof(resp), "LUMI_OK {\"saved\":true,\"wifi_connected\":%s,\"ip\":\"%.20s\"}",
-                 ok ? "true" : "false", ip);
-        write_line(resp);
+        char resp[128];
+        int len = snprintf(resp, sizeof(resp), "\nLUMI_OK {\"saved\":true,\"wifi_connected\":%s,\"ip\":\"%.20s\"}\n",
+                           ok ? "true" : "false", ip);
+        if (len > 0) write_raw((const uint8_t *)resp, (size_t)len);
     } else {
-        write_line("LUMI_OK {\"saved\":true}");
+        const char *ok_msg = "\nLUMI_OK {\"saved\":true}\n";
+        write_raw((const uint8_t *)ok_msg, strlen(ok_msg));
     }
 }
 

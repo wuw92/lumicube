@@ -302,6 +302,20 @@ void app_main(void) {
                 }
                 break;
 
+            case BTN_EV_KEY3_DOUBLE: {
+                static const char *snames[LUMI_SCENE_COUNT] = {
+                    "PRISM PLAYER", "HOLO CLOCK", "NEON MEMO", "AMBIENT FX", "HOLOCORE"
+                };
+                s_settings.scene = (lumi_scene_t)((s_settings.scene + 1) % LUMI_SCENE_COUNT);
+                settings_nvs_save(&s_settings);
+                if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
+                    holocore_trigger_ripple(&s_holocore, 0);
+                }
+                audio_sfx_play(AUDIO_SFX_MODE);
+                show_toast(now_us, "SCENE", snames[s_settings.scene]);
+                break;
+            }
+
             case BTN_EV_KEY3_LONG:
                 s_settings.prism_mode = (prism_mode_t)((s_settings.prism_mode + 1) % PRISM_MODE_COUNT);
                 display_co5300_set_prism_mode(s_settings.prism_mode);

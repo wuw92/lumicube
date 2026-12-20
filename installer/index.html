@@ -229,7 +229,7 @@
     <section class="card">
       <h2>按键与交互速查</h2>
       <ul>
-        <li><strong>KEY3（GPIO18）</strong>：短按切下一段片源 / 切光效 / 切全息配色；长按 1 秒切换 <strong>棱镜·按键侧 / 棱镜·USB侧 / 直视模式</strong></li>
+        <li><strong>KEY3（GPIO18）</strong>：短按切下一段片源 / 切光效 / 切配色；<strong>双击切换 5 大显示场景</strong>；长按 1 秒切换 <strong>棱镜·按键侧 / 棱镜·USB侧 / 直视模式</strong></li>
         <li><strong>BOOT（GPIO0）</strong>：短按循环调节屏幕亮度（夜间 / 低 / 中 / 高）；长按 1.5 秒开关 <strong>Wi-Fi 管理模式</strong></li>
         <li><strong>PWR 键</strong>：短按显示 / 隐藏状态浮层（电量、片名、IP，3 秒自动消失）；长按 2 秒 <strong>AXP2101 真软关机</strong></li>
         <li><strong>轻敲桌面 / 棱镜顶部（QMI8658）</strong>：片源模式切下一段、光效模式切样式、HoloCore 激起声光波纹（网页可调灵敏度或关闭）</li>
@@ -273,12 +273,15 @@
           const { value, done } = await reader.read();
           if (done) break;
           buf += dec.decode(value, { stream: true });
-          for (const line of buf.split(/\r?\n/)) {
-            if (line.startsWith('LUMI_OK ')) return JSON.parse(line.slice(8));
-            if (line.startsWith('LUMI_ERR ')) throw new Error(line.slice(9));
+          let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl).replace(/\r$/, '');
+            buf = buf.slice(nl + 1);
+            const okIdx = line.indexOf('LUMI_OK ');
+            if (okIdx >= 0) return JSON.parse(line.slice(okIdx + 8));
+            const errIdx = line.indexOf('LUMI_ERR ');
+            if (errIdx >= 0) throw new Error(line.slice(errIdx + 9));
           }
-          const lastNl = buf.lastIndexOf('\n');
-          if (lastNl >= 0) buf = buf.slice(lastNl + 1);
         }
         throw new Error('设备响应超时，请确认已刷入固件并重新插拔 USB');
       } finally {
