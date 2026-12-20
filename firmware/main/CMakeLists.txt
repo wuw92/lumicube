@@ -39,3 +39,6 @@ idf_component_register(
         lwip
         json
 )
+
+fatfs_create_spiflash_image(storage ../assets/clips FLASH_IN_PROJECT)
+
