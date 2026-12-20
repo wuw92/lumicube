@@ -118,6 +118,14 @@ static void hook_get_runtime_info(wifi_runtime_info_t *out) {
     out->current_clip[sizeof(out->current_clip) - 1] = '\0';
 }
 
+static void cycle_ambient_style(int64_t now_us, const char *toast_title, audio_sfx_id_t sfx) {
+    static const char *anames[3] = { "AURORA ORBIT", "WARP STARFIELD", "HOLOGRAM VINYL" };
+    s_settings.ambient_style = (uint8_t)((s_settings.ambient_style + 1) % 3);
+    settings_nvs_save(&s_settings);
+    audio_sfx_play(sfx);
+    show_toast(now_us, toast_title, anames[s_settings.ambient_style]);
+}
+
 /* ===== Poweroff sequence ===== */
 
 static void do_soft_poweroff(uint16_t *fb) {
@@ -246,11 +254,7 @@ void app_main(void) {
                         show_toast(now_us, "NO CLIPS", "Hold BOOT 1.5s for Wi-Fi");
                     }
                 } else if (s_settings.scene == LUMI_SCENE_AMBIENT) {
-                    static const char *anames[3] = { "AURORA ORBIT", "WARP STARFIELD", "HOLOGRAM VINYL" };
-                    s_settings.ambient_style = (uint8_t)((s_settings.ambient_style + 1) % 3);
-                    settings_nvs_save(&s_settings);
-                    audio_sfx_play(AUDIO_SFX_MODE);
-                    show_toast(now_us, "AMBIENT", anames[s_settings.ambient_style]);
+                    cycle_ambient_style(now_us, "AMBIENT", AUDIO_SFX_MODE);
                 } else {
                     static const char *tnames[4] = { "CYAN", "AMBER GOLD", "CYBER VIOLET", "PURE WHITE" };
                     s_settings.theme_id = (uint8_t)((s_settings.theme_id + 1) % 4);
@@ -305,11 +309,7 @@ void app_main(void) {
         if (!display_co5300_is_asleep()) {
             if (s_settings.tap_enabled && imu_qmi8658_poll_tap(now_us, s_settings.tap_sensitivity)) {
                 if (s_settings.scene == LUMI_SCENE_AMBIENT) {
-                    static const char *anames[3] = { "AURORA ORBIT", "WARP STARFIELD", "HOLOGRAM VINYL" };
-                    s_settings.ambient_style = (uint8_t)((s_settings.ambient_style + 1) % 3);
-                    settings_nvs_save(&s_settings);
-                    audio_sfx_play(AUDIO_SFX_TAP);
-                    show_toast(now_us, "TAP -> AMBIENT", anames[s_settings.ambient_style]);
+                    cycle_ambient_style(now_us, "TAP -> AMBIENT", AUDIO_SFX_TAP);
                 } else if (prism_player_next(&s_settings, false)) {
                     audio_sfx_play(AUDIO_SFX_TAP);
                     show_toast(now_us, "TAP -> NEXT", prism_player_current_name());

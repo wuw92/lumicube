@@ -2,6 +2,7 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "esp_log.h"
+#include <stdio.h>
 #include <string.h>
 
 static const char *TAG = "settings_nvs";
@@ -216,5 +217,83 @@ void settings_set_clip_disabled(lumi_settings_t *s, const char *clip_name, bool 
             if (cur_len > 0) s->disabled_clips[cur_len++] = '\n';
             memcpy(s->disabled_clips + cur_len, clip_name, add_len + 1);
         }
+    }
+}
+
+void settings_nvs_to_json(const lumi_settings_t *s, cJSON *dst) {
+    if (!s || !dst) return;
+    cJSON_AddNumberToObject(dst, "prism_mode", (int)s->prism_mode);
+    cJSON_AddNumberToObject(dst, "brightness", s->brightness);
+    cJSON_AddBoolToObject(dst, "carousel_enabled", s->carousel_enabled);
+    cJSON_AddNumberToObject(dst, "carousel_interval_s", s->carousel_interval_s);
+    cJSON_AddBoolToObject(dst, "tap_enabled", s->tap_enabled);
+    cJSON_AddNumberToObject(dst, "tap_sensitivity", s->tap_sensitivity);
+    cJSON_AddBoolToObject(dst, "sleep_enabled", s->sleep_enabled);
+    cJSON_AddNumberToObject(dst, "sleep_start_hour", s->sleep_start_hour);
+    cJSON_AddNumberToObject(dst, "sleep_end_hour", s->sleep_end_hour);
+    cJSON_AddNumberToObject(dst, "tz_offset_h", s->tz_offset_h);
+    cJSON_AddNumberToObject(dst, "scene", (int)s->scene);
+    cJSON_AddNumberToObject(dst, "theme_id", s->theme_id);
+    cJSON_AddNumberToObject(dst, "ambient_style", s->ambient_style);
+    cJSON_AddBoolToObject(dst, "sfx_enabled", s->sfx_enabled);
+    cJSON_AddStringToObject(dst, "memo_title", s->memo_title);
+    cJSON_AddStringToObject(dst, "memo_sub", s->memo_sub);
+    cJSON_AddStringToObject(dst, "wifi_ssid", s->wifi_ssid);
+}
+
+void settings_nvs_apply_json(lumi_settings_t *s, const cJSON *src) {
+    if (!s || !src) return;
+    const cJSON *v;
+    if ((v = cJSON_GetObjectItem(src, "prism_mode")) && cJSON_IsNumber(v)) {
+        if (v->valueint >= 0 && v->valueint < PRISM_MODE_COUNT) s->prism_mode = (prism_mode_t)v->valueint;
+    }
+    if ((v = cJSON_GetObjectItem(src, "brightness")) && cJSON_IsNumber(v)) {
+        int b = v->valueint;
+        if (b < 16) b = 16; else if (b > 255) b = 255;
+        s->brightness = (uint8_t)b;
+    }
+    if ((v = cJSON_GetObjectItem(src, "carousel_enabled")) && cJSON_IsBool(v)) {
+        s->carousel_enabled = cJSON_IsTrue(v);
+    }
+    if ((v = cJSON_GetObjectItem(src, "carousel_interval_s")) && cJSON_IsNumber(v)) {
+        int sec = v->valueint;
+        if (sec < 10) sec = 10; else if (sec > 3600) sec = 3600;
+        s->carousel_interval_s = (uint16_t)sec;
+    }
+    if ((v = cJSON_GetObjectItem(src, "tap_enabled")) && cJSON_IsBool(v)) {
+        s->tap_enabled = cJSON_IsTrue(v);
+    }
+    if ((v = cJSON_GetObjectItem(src, "tap_sensitivity")) && cJSON_IsNumber(v)) {
+        if (v->valueint >= 0 && v->valueint <= 2) s->tap_sensitivity = (uint8_t)v->valueint;
+    }
+    if ((v = cJSON_GetObjectItem(src, "sleep_enabled")) && cJSON_IsBool(v)) {
+        s->sleep_enabled = cJSON_IsTrue(v);
+    }
+    if ((v = cJSON_GetObjectItem(src, "sleep_start_hour")) && cJSON_IsNumber(v)) {
+        if (v->valueint >= 0 && v->valueint < 24) s->sleep_start_hour = (uint8_t)v->valueint;
+    }
+    if ((v = cJSON_GetObjectItem(src, "sleep_end_hour")) && cJSON_IsNumber(v)) {
+        if (v->valueint >= 0 && v->valueint < 24) s->sleep_end_hour = (uint8_t)v->valueint;
+    }
+    if ((v = cJSON_GetObjectItem(src, "tz_offset_h")) && cJSON_IsNumber(v)) {
+        if (v->valueint >= -12 && v->valueint <= 14) s->tz_offset_h = (int8_t)v->valueint;
+    }
+    if ((v = cJSON_GetObjectItem(src, "scene")) && cJSON_IsNumber(v)) {
+        if (v->valueint >= 0 && v->valueint < LUMI_SCENE_COUNT) s->scene = (lumi_scene_t)v->valueint;
+    }
+    if ((v = cJSON_GetObjectItem(src, "theme_id")) && cJSON_IsNumber(v)) {
+        if (v->valueint >= 0 && v->valueint <= 3) s->theme_id = (uint8_t)v->valueint;
+    }
+    if ((v = cJSON_GetObjectItem(src, "ambient_style")) && cJSON_IsNumber(v)) {
+        if (v->valueint >= 0 && v->valueint <= 2) s->ambient_style = (uint8_t)v->valueint;
+    }
+    if ((v = cJSON_GetObjectItem(src, "sfx_enabled")) && cJSON_IsBool(v)) {
+        s->sfx_enabled = cJSON_IsTrue(v);
+    }
+    if ((v = cJSON_GetObjectItem(src, "memo_title")) && cJSON_IsString(v)) {
+        snprintf(s->memo_title, sizeof(s->memo_title), "%.39s", v->valuestring);
+    }
+    if ((v = cJSON_GetObjectItem(src, "memo_sub")) && cJSON_IsString(v)) {
+        snprintf(s->memo_sub, sizeof(s->memo_sub), "%.47s", v->valuestring);
     }
 }

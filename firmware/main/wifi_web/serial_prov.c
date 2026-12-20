@@ -164,22 +164,7 @@ static void handle_lumi_get(void) {
     if (!s_cfg) return;
     wifi_status_t ws = wifi_web_get_status();
     cJSON *j = cJSON_CreateObject();
-    cJSON_AddNumberToObject(j, "prism_mode", (int)s_cfg->prism_mode);
-    cJSON_AddNumberToObject(j, "brightness", s_cfg->brightness);
-    cJSON_AddBoolToObject(j, "carousel_enabled", s_cfg->carousel_enabled);
-    cJSON_AddNumberToObject(j, "carousel_interval_s", s_cfg->carousel_interval_s);
-    cJSON_AddBoolToObject(j, "tap_enabled", s_cfg->tap_enabled);
-    cJSON_AddNumberToObject(j, "tap_sensitivity", s_cfg->tap_sensitivity);
-    cJSON_AddBoolToObject(j, "sleep_enabled", s_cfg->sleep_enabled);
-    cJSON_AddNumberToObject(j, "sleep_start_hour", s_cfg->sleep_start_hour);
-    cJSON_AddNumberToObject(j, "sleep_end_hour", s_cfg->sleep_end_hour);
-    cJSON_AddNumberToObject(j, "scene", (int)s_cfg->scene);
-    cJSON_AddNumberToObject(j, "theme_id", s_cfg->theme_id);
-    cJSON_AddNumberToObject(j, "ambient_style", s_cfg->ambient_style);
-    cJSON_AddBoolToObject(j, "sfx_enabled", s_cfg->sfx_enabled);
-    cJSON_AddStringToObject(j, "memo_title", s_cfg->memo_title);
-    cJSON_AddStringToObject(j, "memo_sub", s_cfg->memo_sub);
-    cJSON_AddStringToObject(j, "wifi_ssid", s_cfg->wifi_ssid);
+    settings_nvs_to_json(s_cfg, j);
     cJSON_AddBoolToObject(j, "wifi_active", ws.active);
     cJSON_AddStringToObject(j, "ip", ws.ip);
 
@@ -200,57 +185,9 @@ static void handle_lumi_set(const char *json_str) {
         return;
     }
 
-    cJSON *v;
-    if ((v = cJSON_GetObjectItem(j, "prism_mode")) && cJSON_IsNumber(v)) {
-        if (v->valueint >= 0 && v->valueint < PRISM_MODE_COUNT) s_cfg->prism_mode = (prism_mode_t)v->valueint;
-    }
-    if ((v = cJSON_GetObjectItem(j, "brightness")) && cJSON_IsNumber(v)) {
-        int b = v->valueint;
-        if (b < 16) b = 16; else if (b > 255) b = 255;
-        s_cfg->brightness = (uint8_t)b;
-    }
-    if ((v = cJSON_GetObjectItem(j, "carousel_enabled")) && cJSON_IsBool(v)) {
-        s_cfg->carousel_enabled = cJSON_IsTrue(v);
-    }
-    if ((v = cJSON_GetObjectItem(j, "carousel_interval_s")) && cJSON_IsNumber(v)) {
-        int s = v->valueint;
-        if (s < 10) s = 10; else if (s > 3600) s = 3600;
-        s_cfg->carousel_interval_s = (uint16_t)s;
-    }
-    if ((v = cJSON_GetObjectItem(j, "tap_enabled")) && cJSON_IsBool(v)) {
-        s_cfg->tap_enabled = cJSON_IsTrue(v);
-    }
-    if ((v = cJSON_GetObjectItem(j, "tap_sensitivity")) && cJSON_IsNumber(v)) {
-        if (v->valueint >= 0 && v->valueint <= 2) s_cfg->tap_sensitivity = (uint8_t)v->valueint;
-    }
-    if ((v = cJSON_GetObjectItem(j, "sleep_enabled")) && cJSON_IsBool(v)) {
-        s_cfg->sleep_enabled = cJSON_IsTrue(v);
-    }
-    if ((v = cJSON_GetObjectItem(j, "sleep_start_hour")) && cJSON_IsNumber(v)) {
-        if (v->valueint >= 0 && v->valueint < 24) s_cfg->sleep_start_hour = (uint8_t)v->valueint;
-    }
-    if ((v = cJSON_GetObjectItem(j, "sleep_end_hour")) && cJSON_IsNumber(v)) {
-        if (v->valueint >= 0 && v->valueint < 24) s_cfg->sleep_end_hour = (uint8_t)v->valueint;
-    }
-    if ((v = cJSON_GetObjectItem(j, "scene")) && cJSON_IsNumber(v)) {
-        if (v->valueint >= 0 && v->valueint < LUMI_SCENE_COUNT) s_cfg->scene = (lumi_scene_t)v->valueint;
-    }
-    if ((v = cJSON_GetObjectItem(j, "theme_id")) && cJSON_IsNumber(v)) {
-        if (v->valueint >= 0 && v->valueint <= 3) s_cfg->theme_id = (uint8_t)v->valueint;
-    }
-    if ((v = cJSON_GetObjectItem(j, "ambient_style")) && cJSON_IsNumber(v)) {
-        if (v->valueint >= 0 && v->valueint <= 2) s_cfg->ambient_style = (uint8_t)v->valueint;
-    }
-    if ((v = cJSON_GetObjectItem(j, "sfx_enabled")) && cJSON_IsBool(v)) {
-        s_cfg->sfx_enabled = cJSON_IsTrue(v);
-    }
-    if ((v = cJSON_GetObjectItem(j, "memo_title")) && cJSON_IsString(v)) {
-        snprintf(s_cfg->memo_title, sizeof(s_cfg->memo_title), "%.39s", v->valuestring);
-    }
-    if ((v = cJSON_GetObjectItem(j, "memo_sub")) && cJSON_IsString(v)) {
-        snprintf(s_cfg->memo_sub, sizeof(s_cfg->memo_sub), "%.47s", v->valuestring);
-    }
+    settings_nvs_apply_json(s_cfg, j);
 
+    cJSON *v;
     bool connect_wifi = false;
     char new_ssid[LUMI_MAX_SSID] = { 0 };
     char new_pass[LUMI_MAX_PASS] = { 0 };

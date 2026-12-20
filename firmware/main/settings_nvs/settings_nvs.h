@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "cJSON.h"
 #include "board_pins.h"
 
 #define LUMI_MAX_CLIP_NAME  96
@@ -50,3 +51,7 @@ void settings_nvs_save_wifi(const char *ssid, const char *pass);
 
 bool settings_is_clip_disabled(const lumi_settings_t *s, const char *clip_name);
 void settings_set_clip_disabled(lumi_settings_t *s, const char *clip_name, bool disabled);
+
+/* Single source of truth for REST API & WebSerial JSON serialization */
+void settings_nvs_to_json(const lumi_settings_t *s, cJSON *dst);
+void settings_nvs_apply_json(lumi_settings_t *s, const cJSON *src);
