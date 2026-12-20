@@ -516,6 +516,23 @@ static holo_theme_t get_theme(uint8_t theme_id) {
     }
 }
 
+static void gfx_radial_glow(uint16_t *fb, float cx, float cy, float max_r, uint16_t color, uint8_t peak_alpha) {
+    /* 4-step concentric soft falloff avoids visible hard disc edges in an NPBS prism */
+    static const float radii[4]  = { 1.00f, 0.72f, 0.46f, 0.24f };
+    static const float weights[4] = { 0.18f, 0.26f, 0.34f, 0.42f };
+    for (int i = 0; i < 4; i++) {
+        uint8_t a = (uint8_t)((float)peak_alpha * weights[i]);
+        if (a > 0) gfx_fill_circle_aa(fb, cx, cy, max_r * radii[i], color, a);
+    }
+}
+
+static int day_of_week(int y, int m, int d) {
+    static const int t[12] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
+    if (m < 1 || m > 12) return 0;
+    if (m < 3) y -= 1;
+    return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
+}
+
 void gfx_render_clock(uint16_t *fb, float t_sec, const rtc_time_t *rtc,
                       const battery_status_t *bat, uint8_t theme_id) {
     gfx_clear(fb);
@@ -558,7 +575,8 @@ void gfx_render_clock(uint16_t *fb, float t_sec, const rtc_time_t *rtc,
     if (rtc && rtc->valid) {
         snprintf(hhmm, sizeof(hhmm), "%02d:%02d", rtc->hour, rtc->minute);
         snprintf(ss, sizeof(ss), "%02d", rtc->second);
-        int wd = (rtc->weekday >= 0 && rtc->weekday < 7) ? rtc->weekday : 0;
+        int wd = day_of_week(rtc->year, rtc->month, rtc->day);
+        if (wd < 0 || wd > 6) wd = 0;
         snprintf(date_str, sizeof(date_str), "%04d-%02d-%02d %s",
                  rtc->year, rtc->month, rtc->day, wdays[wd]);
     }
@@ -595,7 +613,7 @@ void gfx_render_memo(uint16_t *fb, float t_sec, const char *title,
     float cy = 240.0f + dy;
 
     /* Soft holographic center glow */
-    gfx_fill_circle_aa(fb, 240.0f, cy, 130.0f + pulse * 16.0f, th.glow, 30);
+    gfx_radial_glow(fb, 240.0f, cy, 145.0f + pulse * 18.0f, th.glow, 42);
 
     /* Floating neon corner brackets */
     float bx0 = 56.0f, bx1 = 424.0f;
@@ -645,8 +663,8 @@ void gfx_render_ambient(uint16_t *fb, float t_sec, uint8_t style, uint8_t theme_
 
     if (style == 1) {
         /* Style 1: 3D Warp Starfield */
-        gfx_fill_circle_aa(fb, cx, cy, 80.0f + 14.0f * sinf(t_sec * 1.6f), th.glow, 40);
-        gfx_fill_circle_aa(fb, cx, cy, 22.0f, th.primary, 55);
+        gfx_radial_glow(fb, cx, cy, 105.0f + 16.0f * sinf(t_sec * 1.6f), th.glow, 52);
+        gfx_radial_glow(fb, cx, cy, 32.0f, th.primary, 65);
 
         const int N = 48;
         for (int i = 0; i < N; i++) {
@@ -675,7 +693,7 @@ void gfx_render_ambient(uint16_t *fb, float t_sec, uint8_t style, uint8_t theme_
         float spin = t_sec * 1.35f;
         float beat = 0.5f + 0.5f * sinf(t_sec * 3.8f);
 
-        gfx_fill_circle_aa(fb, cx, cy, 182.0f, th.glow, 24);
+        gfx_radial_glow(fb, cx, cy, 188.0f, th.glow, 36);
         /* Concentric glowing vinyl grooves */
         const float rings[4] = { 150.0f, 122.0f, 94.0f, 68.0f };
         for (int r = 0; r < 4; r++) {
@@ -715,7 +733,7 @@ void gfx_render_ambient(uint16_t *fb, float t_sec, uint8_t style, uint8_t theme_
     }
 
     /* Style 0 (default): Aurora Orbital Ribbons */
-    gfx_fill_circle_aa(fb, cx, cy, 130.0f + 16.0f * sinf(t_sec * 1.4f), th.glow, 32);
+    gfx_radial_glow(fb, cx, cy, 150.0f + 16.0f * sinf(t_sec * 1.4f), th.glow, 44);
 
     const int segs = 44;
     for (int rib = 0; rib < 3; rib++) {

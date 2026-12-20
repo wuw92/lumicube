@@ -7,6 +7,7 @@ firmware/dependencies.lock
 
 # Packaged installer output
 installer/dist/
+tools/sim_out/
 
 # Python / OS / IDE
 __pycache__/
