@@ -20,7 +20,7 @@ static void set_defaults(lumi_settings_t *s) {
     s->sleep_start_hour    = 23;
     s->sleep_end_hour      = 7;
     s->tz_offset_h         = 8;
-    s->scene               = LUMI_SCENE_PLAYER;
+    s->scene               = LUMI_SCENE_JELLYFISH;
     s->theme_id            = 0;
     s->ambient_style       = 0;
     s->sfx_enabled         = true;

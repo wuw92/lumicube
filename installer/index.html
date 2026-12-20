@@ -177,11 +177,13 @@
         <div>
           <label class="meta" style="display:block;margin-bottom:4px">初始显示场景</label>
           <select id="wsScene" style="width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--border);background:#0b0f18;color:var(--text)">
+            <option value="5">深海活水母（默认 · 敲桌受惊逃逸）</option>
+            <option value="6">被封印的微火（对着吹气熄灭化青烟）</option>
             <option value="0">片源放映（预装 2 段全息片源）</option>
-            <option value="1">全息悬浮时钟</option>
-            <option value="2">全息霓虹留言板</option>
+            <option value="1">全息悬浮时钟（抗锯齿矢量细体）</option>
+            <option value="4">HoloCore 悬浮声光核心</option>
             <option value="3">全息实时动态光效</option>
-            <option value="4">HoloCore 悬浮声光核心 (V4)</option>
+            <option value="2">全息霓虹留言板</option>
           </select>
         </div>
         <div>
@@ -201,39 +203,40 @@
     </section>
 
     <section class="card">
-      <h2>五大显示场景（均支持 4 套全息主题配色）</h2>
+      <h2>全息展品（日常零网页，双击 KEY3 实时预览切换）</h2>
       <div class="scene-grid">
         <div class="scene-item">
-          <strong>1. 片源放映 (.prism)</strong>
-          <p>12.9 MB 内置存储（预装 2 段全息片源），优先挂载 TF 卡，支持循环、定时轮播与断电记忆。</p>
+          <strong>1. 深海活水母 (V5 主打)</strong>
+          <p>半透明菲涅尔伞盖（中心透出真实桌面）+ 22 节物理触须，轻敲底座受惊向上逃逸并散出荧光孢子。</p>
         </div>
         <div class="scene-item">
-          <strong>2. 全息悬浮时钟</strong>
-          <p>纯黑底大字时间、日期与电量；连网自动 NTP 校时并写入板载 RTC，断电持续走时。</p>
+          <strong>2. 被封印的微火 (V5 主打)</strong>
+          <p>无灯芯纯悬空热流体火焰；对着棱镜<strong>吹气</strong>即熄灭化作 S 形青烟与残烬，轻敲底座打火重燃。</p>
         </div>
         <div class="scene-item">
-          <strong>3. 霓虹留言板</strong>
-          <p>自定义主/副标题（如 FOCUS / MEETING），支持网页端一键快捷预设。</p>
+          <strong>3. 片源放映 (.prism)</strong>
+          <p>12.9 MB 内置存储（预装 2 段全息片源），优先挂载 TF 卡，支持循环与定时轮播。</p>
         </div>
         <div class="scene-item">
-          <strong>4. 实时动态光效 (25fps)</strong>
-          <p>内置极光星环、3D 星尘漩涡、悬浮黑胶声波 3 种板端程序化全息动效。</p>
+          <strong>4. 全息悬浮时钟</strong>
+          <p>抗锯齿光滑矢量细体大数字 + 60 刻度光环；连网自动 NTP 校时写入板载 RTC。</p>
         </div>
         <div class="scene-item">
-          <strong>5. HoloCore 声光核心</strong>
-          <p>ES7210 双麦声场定向 + QMI8658 惯性粒子甩动，拍手触发波纹并支持息屏唤醒。</p>
+          <strong>5. HoloCore &amp; 动态光效</strong>
+          <p>双麦声场核心（支持 Webhook 信标）、极光星环、星尘漩涡、黑胶声波与霓虹留言板。</p>
         </div>
       </div>
     </section>
 
     <section class="card">
-      <h2>按键与交互速查</h2>
+      <h2>两键极简交互（日常 0% 需开网页）</h2>
       <ul>
-        <li><strong>KEY3（GPIO18）</strong>：短按切下一段片源 / 切光效 / 切配色；<strong>双击切换 5 大显示场景</strong>；长按 1 秒切换 <strong>棱镜·按键侧 / 棱镜·USB侧 / 直视模式</strong></li>
-        <li><strong>BOOT（GPIO0）</strong>：短按循环调节屏幕亮度（夜间 / 低 / 中 / 高）；长按 1.5 秒开关 <strong>Wi-Fi 管理模式</strong></li>
-        <li><strong>PWR 键</strong>：短按显示 / 隐藏状态浮层（电量、片名、IP，3 秒自动消失）；长按 2 秒 <strong>AXP2101 真软关机</strong></li>
-        <li><strong>轻敲桌面 / 棱镜顶部（QMI8658）</strong>：片源模式切下一段、光效模式切样式、HoloCore 激起声光波纹（网页可调灵敏度或关闭）</li>
-        <li><strong>触控与音效</strong>：棱镜模式自动锁定触控防误触（直视模式支持左右滑换片）；ES8311 提供操作微音效，空闲断功放零底噪（可静音）</li>
+        <li><strong>核心法则：KEY3 选，BOOT 定；屏幕自带下一步提示</strong></li>
+        <li><strong>双击 KEY3</strong>：呼出<strong>全屏实时预览展品选单</strong>（KEY3 切展品实时看效果，BOOT 确认）</li>
+        <li><strong>长按 KEY3（1 秒）</strong>：呼出<strong>机内快捷设置</strong>（亮度 / 棱镜朝向 / 音效静音 / 敲击响应 / Wi-Fi 开关），两键闭环免开网页</li>
+        <li><strong>短按 KEY3</strong>：当前展品主交互（水母换荧光色并惊动 / 微火点燃或切 3 种焰色 / 片源切下一段）</li>
+        <li><strong>吹气 &amp; 轻敲底座</strong>：微火模式下对着棱镜吹气吹灭、轻敲重燃；水母模式下轻敲底座受惊逃逸</li>
+        <li><strong>PWR 键</strong>：短按显示 / 隐藏状态浮层；长按 2 秒 <strong>AXP2101 真软关机</strong></li>
       </ul>
     </section>
 

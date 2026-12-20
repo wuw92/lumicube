@@ -198,6 +198,7 @@ static void mic_task(void *arg) {
     float smooth_bass = 0.0f;
     float smooth_pan = 0.0f;
     float pulse = 0.0f;
+    float blow_acc = 0.0f;
     float lp_l = 0.0f, lp_r = 0.0f;
 
     while (1) {
@@ -267,6 +268,16 @@ static void mic_task(void *arg) {
             smooth_pan *= 0.95f;
         }
 
+        /* Sustained wind/blow detector (continuous low+broadband energy; rejects brief claps) */
+        if (above > 0.26f && bass_n > 0.20f) {
+            blow_acc += 0.085f;
+            if (blow_acc > 1.0f) blow_acc = 1.0f;
+        } else if (above > 0.16f && bass_n > 0.14f) {
+            blow_acc *= 0.96f;
+        } else {
+            blow_acc *= 0.78f;
+        }
+
         int64_t now = esp_timer_get_time();
         portENTER_CRITICAL(&s_mic_mux);
         s_mic_state.valid = true;
@@ -274,6 +285,7 @@ static void mic_task(void *arg) {
         s_mic_state.bass = smooth_bass;
         s_mic_state.pan = smooth_pan;
         s_mic_state.peak_pulse = pulse;
+        s_mic_state.blow = blow_acc;
         if (above > 0.07f) {
             s_mic_state.last_active_us = now;
         }

@@ -34,10 +34,93 @@ void gfx_scale_brightness(uint16_t *fb, uint8_t factor) {
     }
 }
 
+static inline uint16_t add565(uint16_t bg, uint8_t r, uint8_t g, uint8_t b) {
+    uint32_t br = ((bg >> 11) & 0x1Fu) << 3;
+    uint32_t bg_g = ((bg >> 5) & 0x3Fu) << 2;
+    uint32_t bb = (bg & 0x1Fu) << 3;
+    uint32_t nr = br + r; if (nr > 255u) nr = 255u;
+    uint32_t ng = bg_g + g; if (ng > 255u) ng = 255u;
+    uint32_t nb = bb + b; if (nb > 255u) nb = 255u;
+    return (uint16_t)(((nr & 0xF8u) << 8) | ((ng & 0xFCu) << 3) | (nb >> 3));
+}
+
 void gfx_blend_px(uint16_t *fb, int x, int y, uint16_t color, uint8_t alpha) {
     if ((unsigned)x >= PANEL_WIDTH || (unsigned)y >= PANEL_HEIGHT || alpha == 0) return;
     size_t idx = (size_t)y * PANEL_WIDTH + (size_t)x;
     fb[idx] = blend565(fb[idx], color, alpha);
+}
+
+void gfx_add_px(uint16_t *fb, int x, int y, uint8_t r, uint8_t g, uint8_t b) {
+    if ((unsigned)x >= PANEL_WIDTH || (unsigned)y >= PANEL_HEIGHT) return;
+    if ((r | g | b) == 0) return;
+    size_t idx = (size_t)y * PANEL_WIDTH + (size_t)x;
+    fb[idx] = add565(fb[idx], r, g, b);
+}
+
+void gfx_add_circle_aa(uint16_t *fb, float cx, float cy, float r,
+                       uint8_t cr, uint8_t cg, uint8_t cb, float intensity) {
+    if (r <= 0.2f || intensity <= 0.005f) return;
+    int x0 = (int)floorf(cx - r - 1.0f);
+    int x1 = (int)ceilf(cx + r + 1.0f);
+    int y0 = (int)floorf(cy - r - 1.0f);
+    int y1 = (int)ceilf(cy + r + 1.0f);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= PANEL_WIDTH) x1 = PANEL_WIDTH - 1;
+    if (y1 >= PANEL_HEIGHT) y1 = PANEL_HEIGHT - 1;
+    float inv_r2 = 1.0f / (r * r);
+    for (int y = y0; y <= y1; y++) {
+        float dy = ((float)y + 0.5f) - cy;
+        float dy2 = dy * dy;
+        uint16_t *row = fb + (size_t)y * PANEL_WIDTH;
+        for (int x = x0; x <= x1; x++) {
+            float dx = ((float)x + 0.5f) - cx;
+            float t = 1.0f - (dx * dx + dy2) * inv_r2;
+            if (t <= 0.0f) continue;
+            float w = t * t * intensity;
+            uint8_t ar = (uint8_t)fminf(255.0f, cr * w);
+            uint8_t ag = (uint8_t)fminf(255.0f, cg * w);
+            uint8_t ab = (uint8_t)fminf(255.0f, cb * w);
+            if (ar | ag | ab) row[x] = add565(row[x], ar, ag, ab);
+        }
+    }
+}
+
+void gfx_add_line_aa(uint16_t *fb, float x0, float y0, float x1, float y1, float half_w,
+                     uint8_t cr, uint8_t cg, uint8_t cb, float intensity) {
+    if (intensity <= 0.005f) return;
+    float pad = half_w + 1.4f;
+    int bx0 = (int)floorf(fminf(x0, x1) - pad);
+    int bx1 = (int)ceilf(fmaxf(x0, x1) + pad);
+    int by0 = (int)floorf(fminf(y0, y1) - pad);
+    int by1 = (int)ceilf(fmaxf(y0, y1) + pad);
+    if (bx0 < 0) bx0 = 0;
+    if (by0 < 0) by0 = 0;
+    if (bx1 >= PANEL_WIDTH) bx1 = PANEL_WIDTH - 1;
+    if (by1 >= PANEL_HEIGHT) by1 = PANEL_HEIGHT - 1;
+    float vx = x1 - x0, vy = y1 - y0;
+    float len2 = vx * vx + vy * vy;
+    float inv_pad = 1.0f / (half_w + 1.0f);
+    for (int y = by0; y <= by1; y++) {
+        float py = (float)y + 0.5f - y0;
+        uint16_t *row = fb + (size_t)y * PANEL_WIDTH;
+        for (int x = bx0; x <= bx1; x++) {
+            float px = (float)x + 0.5f - x0;
+            float proj = (len2 > 1e-4f) ? ((px * vx + py * vy) / len2) : 0.0f;
+            if (proj < 0.0f) proj = 0.0f;
+            else if (proj > 1.0f) proj = 1.0f;
+            float dx = px - proj * vx;
+            float dy = py - proj * vy;
+            float d = sqrtf(dx * dx + dy * dy);
+            float t = 1.0f - d * inv_pad;
+            if (t <= 0.0f) continue;
+            float w = t * t * intensity;
+            uint8_t ar = (uint8_t)fminf(255.0f, cr * w);
+            uint8_t ag = (uint8_t)fminf(255.0f, cg * w);
+            uint8_t ab = (uint8_t)fminf(255.0f, cb * w);
+            if (ar | ag | ab) row[x] = add565(row[x], ar, ag, ab);
+        }
+    }
 }
 
 void gfx_fill_circle_aa(uint16_t *fb, float cx, float cy, float r, uint16_t color, uint8_t alpha) {
@@ -290,6 +373,110 @@ void gfx_draw_text_5x7(uint16_t *fb, int x, int y, const char *str, int scale, u
 void gfx_draw_text_centered(uint16_t *fb, int cx, int y, const char *str, int scale, uint16_t color, uint8_t alpha) {
     int w = gfx_text_width_5x7(str, scale);
     gfx_draw_text_5x7(fb, cx - w / 2, y, str, scale, color, alpha);
+}
+
+/*
+ * Minimalist geometric anti-aliased vector stroke font (4x6 coordinate grid).
+ * Coordinates encoded as pairs of nibbles (x:0..4, y:0..6); 0xFF = pen-up break; 0xFE = end.
+ */
+static const char *smooth_glyph_strokes(char ch) {
+    if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 32);
+    /* Each polyline is pairs of digits '0'..'4' (x) and '0'..'6' (y), separated by ';' */
+    switch (ch) {
+        case '0': return "103041453616050110";
+        case '1': return "112026;1636";
+        case '2': return "01103041420646";
+        case '3': return "01103041423323;334445361605";
+        case '4': return "36300444";
+        case '5': return "400003334445361605";
+        case '6': return "4130100105163645443303";
+        case '7': return "004016";
+        case '8': return "13020110304142331304051636454433";
+        case '9': return "0516364541301001021343";
+        case 'A': return "062046;1434";
+        case 'B': return "06003041423303;3344453606";
+        case 'C': return "4130100105163645";
+        case 'D': return "06002041452606";
+        case 'E': return "40000646;0333";
+        case 'F': return "400006;0333";
+        case 'G': return "41301001051636454323";
+        case 'H': return "0006;4046;0343";
+        case 'I': return "1030;2026;1636";
+        case 'J': return "3035261605";
+        case 'K': return "0006;400346";
+        case 'L': return "000646";
+        case 'M': return "0600234046";
+        case 'N': return "06004640";
+        case 'O': return "103041453616050110";
+        case 'P': return "06003041423303";
+        case 'Q': return "103041453616050110;2446";
+        case 'R': return "06003041423303;2346";
+        case 'S': return "413010010213334445361605";
+        case 'T': return "0040;2026";
+        case 'U': return "000516364540";
+        case 'V': return "002640";
+        case 'W': return "0016233640";
+        case 'X': return "0046;4006";
+        case 'Y': return "002340;2326";
+        case 'Z': return "00400646";
+        case ':': return "2222;2525";
+        case '.': return "2626";
+        case '-': return "0343";
+        case '/': return "0640";
+        case '%': return "0111;0640;3545";
+        case '+': return "2125;0343";
+        case '!': return "2024;2626";
+        case '*': return "2323"; /* center dot separator */
+        default:  return "";
+    }
+}
+
+float gfx_text_width_smooth(const char *str, float height) {
+    if (!str || !str[0] || height <= 0.0f) return 0.0f;
+    size_t len = strlen(str);
+    float cw = height * 0.62f;
+    float gap = height * 0.24f;
+    return (float)len * (cw + gap) - gap;
+}
+
+void gfx_draw_text_smooth(uint16_t *fb, float x, float y, const char *str,
+                          float height, float stroke_w, uint16_t color, uint8_t alpha) {
+    if (!fb || !str || height <= 0.0f || alpha == 0) return;
+    float sx = (height * 0.62f) / 4.0f;
+    float sy = height / 6.0f;
+    float step = height * 0.86f;
+    float cx = x;
+    for (const char *p = str; *p; p++) {
+        const char *g = smooth_glyph_strokes(*p);
+        float px = 0.0f, py = 0.0f;
+        bool has_prev = false;
+        while (*g) {
+            if (*g == ';') {
+                has_prev = false;
+                g++;
+                continue;
+            }
+            if (!g[1]) break;
+            float gx = cx + (float)(g[0] - '0') * sx;
+            float gy = y  + (float)(g[1] - '0') * sy;
+            if (has_prev) {
+                gfx_draw_line_aa(fb, px, py, gx, gy, stroke_w * 0.5f, color, alpha);
+            } else if (!g[2] || g[2] == ';') {
+                gfx_fill_circle_aa(fb, gx, gy, stroke_w * 0.65f, color, alpha);
+            }
+            px = gx;
+            py = gy;
+            has_prev = true;
+            g += 2;
+        }
+        cx += step;
+    }
+}
+
+void gfx_draw_text_smooth_centered(uint16_t *fb, float cx, float y, const char *str,
+                                   float height, float stroke_w, uint16_t color, uint8_t alpha) {
+    float w = gfx_text_width_smooth(str, height);
+    gfx_draw_text_smooth(fb, cx - w * 0.5f, y, str, height, stroke_w, color, alpha);
 }
 
 /* Built-in procedural holographic prism crystal standby animation */
@@ -581,13 +768,13 @@ void gfx_render_clock(uint16_t *fb, float t_sec, const rtc_time_t *rtc,
                  rtc->year, rtc->month, rtc->day, wdays[wd]);
     }
 
-    int ty = (int)cy - 34;
-    gfx_draw_text_centered(fb, 240, ty + 2, hhmm, 9, th.glow, 90);
-    gfx_draw_text_centered(fb, 240, ty, hhmm, 9, th.primary, 250);
+    float ty = cy - 30.0f;
+    gfx_draw_text_smooth_centered(fb, 240.0f, ty, hhmm, 54.0f, 5.0f, th.glow, 85);
+    gfx_draw_text_smooth_centered(fb, 240.0f, ty, hhmm, 54.0f, 3.2f, th.primary, 250);
 
-    /* Seconds & date */
-    gfx_draw_text_centered(fb, 240, (int)cy + 46, ss, 3, th.secondary, 230);
-    gfx_draw_text_centered(fb, 240, (int)cy - 82, date_str, 2, gfx_rgb565(215, 228, 245), 215);
+    /* Seconds & date in sleek smooth vector stroke */
+    gfx_draw_text_smooth_centered(fb, 240.0f, cy + 44.0f, ss, 20.0f, 2.0f, th.secondary, 230);
+    gfx_draw_text_smooth_centered(fb, 240.0f, cy - 78.0f, date_str, 15.0f, 1.5f, gfx_rgb565(215, 228, 245), 215);
 
     /* Battery status at bottom of ring */
     if (bat && bat->valid) {
@@ -596,7 +783,7 @@ void gfx_render_clock(uint16_t *fb, float t_sec, const rtc_time_t *rtc,
         uint16_t bcol = (bat->percent <= 15 && !bat->charging)
                         ? gfx_rgb565(255, 95, 95)
                         : gfx_rgb565(135, 235, 165);
-        gfx_draw_text_centered(fb, 240, (int)cy + 94, bstr, 2, bcol, 210);
+        gfx_draw_text_smooth_centered(fb, 240.0f, cy + 92.0f, bstr, 14.0f, 1.4f, bcol, 210);
     }
 }
 

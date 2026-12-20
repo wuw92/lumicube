@@ -30,6 +30,10 @@ typedef struct {
 void gfx_clear(uint16_t *fb);
 void gfx_scale_brightness(uint16_t *fb, uint8_t factor_0_255);
 void gfx_blend_px(uint16_t *fb, int x, int y, uint16_t color, uint8_t alpha);
+void gfx_add_px(uint16_t *fb, int x, int y, uint8_t r, uint8_t g, uint8_t b);
+void gfx_add_circle_aa(uint16_t *fb, float cx, float cy, float r, uint8_t cr, uint8_t cg, uint8_t cb, float intensity);
+void gfx_add_line_aa(uint16_t *fb, float x0, float y0, float x1, float y1, float half_w,
+                     uint8_t cr, uint8_t cg, uint8_t cb, float intensity);
 void gfx_fill_circle_aa(uint16_t *fb, float cx, float cy, float r, uint16_t color, uint8_t alpha);
 void gfx_fill_round_rect_aa(uint16_t *fb, float x, float y, float w, float h, float r, uint16_t color, uint8_t alpha);
 void gfx_draw_line_aa(uint16_t *fb, float x0, float y0, float x1, float y1, float half_w, uint16_t color, uint8_t alpha);
@@ -37,6 +41,13 @@ void gfx_draw_line_aa(uint16_t *fb, float x0, float y0, float x1, float y1, floa
 int  gfx_text_width_5x7(const char *str, int scale);
 void gfx_draw_text_5x7(uint16_t *fb, int x, int y, const char *str, int scale, uint16_t color, uint8_t alpha);
 void gfx_draw_text_centered(uint16_t *fb, int cx, int y, const char *str, int scale, uint16_t color, uint8_t alpha);
+
+/* Anti-aliased geometric vector stroke font (zero blocky pixels) */
+float gfx_text_width_smooth(const char *str, float height);
+void  gfx_draw_text_smooth(uint16_t *fb, float x, float y, const char *str,
+                           float height, float stroke_w, uint16_t color, uint8_t alpha);
+void  gfx_draw_text_smooth_centered(uint16_t *fb, float cx, float y, const char *str,
+                                    float height, float stroke_w, uint16_t color, uint8_t alpha);
 
 /* Built-in procedural holographic prism standby animation (pure black background) */
 void gfx_render_standby(uint16_t *fb, float t_sec, bool wifi_on, bool wifi_ap,

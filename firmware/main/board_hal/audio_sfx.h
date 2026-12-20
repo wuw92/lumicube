@@ -18,6 +18,7 @@ typedef struct {
     float bass;            /* 0.0..1.0 low-frequency beat envelope */
     float pan;             /* -1.0 (left) .. +1.0 (right) dual-mic balance */
     float peak_pulse;      /* 0.0..1.0 transient clap/snap impulse */
+    float blow;            /* 0.0..1.0 sustained wind/blow turbulence */
     int64_t last_active_us;/* timestamp of last sound above quiet threshold */
 } audio_mic_state_t;
 

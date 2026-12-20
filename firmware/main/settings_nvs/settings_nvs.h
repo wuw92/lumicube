@@ -13,12 +13,14 @@
 #define LUMI_MAX_MEMO_SUB   48
 
 typedef enum {
-    LUMI_SCENE_PLAYER   = 0,  /* .prism clip playback (default) */
-    LUMI_SCENE_CLOCK    = 1,  /* V2: Holographic floating clock */
-    LUMI_SCENE_MEMO     = 2,  /* V2: Holographic neon message board */
-    LUMI_SCENE_AMBIENT  = 3,  /* V3: Real-time procedural holographic ambient */
-    LUMI_SCENE_HOLOCORE = 4,  /* V4: Interactive acoustic+inertial HoloCore */
-    LUMI_SCENE_COUNT    = 5,
+    LUMI_SCENE_PLAYER    = 0,  /* .prism clip playback */
+    LUMI_SCENE_CLOCK     = 1,  /* V2: Holographic floating clock */
+    LUMI_SCENE_MEMO      = 2,  /* V2: Holographic neon message board */
+    LUMI_SCENE_AMBIENT   = 3,  /* V3: Real-time procedural holographic ambient */
+    LUMI_SCENE_HOLOCORE  = 4,  /* V4: Interactive acoustic+inertial HoloCore */
+    LUMI_SCENE_JELLYFISH = 5,  /* V5: Living Deep-Sea Jellyfish (default) */
+    LUMI_SCENE_FLAME     = 6,  /* V5: Blow-reactive Sealed Floating Flame */
+    LUMI_SCENE_COUNT     = 7,
 } lumi_scene_t;
 
 typedef struct {

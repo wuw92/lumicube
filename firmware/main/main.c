@@ -13,6 +13,9 @@
 #include "prism_player.h"
 #include "gfx.h"
 #include "holocore.h"
+#include "jellyfish.h"
+#include "flame.h"
+#include "ondevice_ui.h"
 #include "wifi_web.h"
 #include "serial_prov.h"
 
@@ -33,8 +36,13 @@ static volatile bool s_req_poweroff = false;
 static volatile bool s_req_play = false;
 static char s_req_play_name[LUMI_MAX_CLIP_NAME];
 
-/* V4: HoloCore state & Webhook Signal Beacon */
+/* V4/V5: HoloCore, Living Jellyfish, Sealed Flame & Zero-Web On-Device UI */
 static holocore_state_t s_holocore;
+static jellyfish_state_t *s_jelly = NULL;
+static flame_state_t *s_flame = NULL;
+static ondevice_ui_t s_ui;
+static int64_t s_fade_start_us = 0;
+static bool s_tap_pending = false;
 static volatile bool s_req_signal = false;
 static char s_sig_label[40];
 static uint16_t s_sig_color = 0;
@@ -204,8 +212,15 @@ void app_main(void) {
     serial_prov_start(&s_settings, &sp_hooks);
 
     holocore_init(&s_holocore);
+    ondevice_ui_init(&s_ui);
+    s_jelly = heap_caps_calloc(1, sizeof(jellyfish_state_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_jelly) jellyfish_init(s_jelly);
+    s_flame = heap_caps_calloc(1, sizeof(flame_state_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_flame) flame_init(s_flame);
+
     int64_t next_frame_us = esp_timer_get_time();
     int64_t last_frame_us = next_frame_us;
+    s_fade_start_us = next_frame_us;
 
     while (1) {
         int64_t now_us = esp_timer_get_time();
@@ -273,94 +288,139 @@ void app_main(void) {
             }
         }
 
-        /* 3. Poll physical buttons (KEY3 & BOOT) */
+        /* 3. Poll physical buttons (KEY3 & BOOT) — Two-Button Zero-Web On-Device UI */
+        if (ondevice_ui_tick(&s_ui, &s_settings, now_us) == UI_ACT_CONFIRMED) {
+            settings_nvs_save(&s_settings);
+        }
+
         button_event_t bev = buttons_poll(now_us);
         if (bev != BTN_EV_NONE && display_co5300_is_asleep()) {
             display_co5300_wake();
             s_manual_wake = true;
         }
-        switch (bev) {
-            case BTN_EV_KEY3_SHORT:
-                if (s_settings.scene == LUMI_SCENE_PLAYER) {
-                    if (prism_player_next(&s_settings, false)) {
-                        audio_sfx_play(AUDIO_SFX_TAP);
-                        show_toast(now_us, "NEXT CLIP", prism_player_current_name());
-                    } else {
-                        show_toast(now_us, "NO CLIPS", "Hold BOOT 1.5s for Wi-Fi");
-                    }
-                } else if (s_settings.scene == LUMI_SCENE_AMBIENT) {
-                    cycle_ambient_style(now_us, "AMBIENT", AUDIO_SFX_MODE);
-                } else {
-                    static const char *tnames[4] = { "CYAN", "AMBER GOLD", "CYBER VIOLET", "PURE WHITE" };
-                    s_settings.theme_id = (uint8_t)((s_settings.theme_id + 1) % 4);
+
+        bool req_toggle_wifi = false;
+
+        if (ondevice_ui_is_open(&s_ui)) {
+            if (bev == BTN_EV_KEY3_SHORT) {
+                ondevice_ui_action_t act = ondevice_ui_on_key3_short(&s_ui, &s_settings, now_us);
+                audio_sfx_play(AUDIO_SFX_TAP);
+                if (act == UI_ACT_PREVIEW_CHANGED) s_fade_start_us = now_us;
+            } else if (bev == BTN_EV_BOOT_SHORT) {
+                ondevice_ui_action_t act = ondevice_ui_on_boot_short(&s_ui, &s_settings, now_us);
+                if (act == UI_ACT_CONFIRMED) {
+                    display_co5300_set_prism_mode(s_settings.prism_mode);
+                    display_co5300_set_brightness(s_settings.brightness);
+                    audio_sfx_set_enabled(s_settings.sfx_enabled);
                     settings_nvs_save(&s_settings);
-                    if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
-                        holocore_trigger_ripple(&s_holocore, 0);
-                    }
                     audio_sfx_play(AUDIO_SFX_MODE);
-                    show_toast(now_us, "THEME", tnames[s_settings.theme_id]);
+                } else if (act == UI_ACT_TOGGLE_WIFI) {
+                    req_toggle_wifi = true;
                 }
-                break;
-
-            case BTN_EV_KEY3_DOUBLE: {
-                static const char *snames[LUMI_SCENE_COUNT] = {
-                    "PRISM PLAYER", "HOLO CLOCK", "NEON MEMO", "AMBIENT FX", "HOLOCORE"
-                };
-                s_settings.scene = (lumi_scene_t)((s_settings.scene + 1) % LUMI_SCENE_COUNT);
+            } else if (bev == BTN_EV_KEY3_LONG || bev == BTN_EV_KEY3_DOUBLE) {
+                ondevice_ui_close(&s_ui, &s_settings, false);
                 settings_nvs_save(&s_settings);
-                if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
-                    holocore_trigger_ripple(&s_holocore, 0);
-                }
-                audio_sfx_play(AUDIO_SFX_MODE);
-                show_toast(now_us, "SCENE", snames[s_settings.scene]);
-                break;
+                audio_sfx_play(AUDIO_SFX_TAP);
+            } else if (bev == BTN_EV_BOOT_LONG) {
+                ondevice_ui_close(&s_ui, &s_settings, false);
+                req_toggle_wifi = true;
             }
+        } else {
+            switch (bev) {
+                case BTN_EV_KEY3_SHORT:
+                    if (s_settings.scene == LUMI_SCENE_JELLYFISH) {
+                        s_settings.theme_id = (uint8_t)((s_settings.theme_id + 1) % 3);
+                        settings_nvs_save(&s_settings);
+                        if (s_jelly) jellyfish_startle(s_jelly);
+                        audio_sfx_play(AUDIO_SFX_TAP);
+                    } else if (s_settings.scene == LUMI_SCENE_FLAME) {
+                        if (s_flame && s_flame->mode == FLAME_STATE_EXTINGUISHED) {
+                            flame_ignite(s_flame);
+                            audio_sfx_play(AUDIO_SFX_BRIGHT);
+                        } else {
+                            s_settings.theme_id = (uint8_t)((s_settings.theme_id + 1) % 3);
+                            settings_nvs_save(&s_settings);
+                            audio_sfx_play(AUDIO_SFX_MODE);
+                        }
+                    } else if (s_settings.scene == LUMI_SCENE_PLAYER) {
+                        if (prism_player_next(&s_settings, false)) {
+                            audio_sfx_play(AUDIO_SFX_TAP);
+                            show_toast(now_us, "NEXT CLIP", prism_player_current_name());
+                        } else {
+                            show_toast(now_us, "NO CLIPS", "Double-click KEY3 for exhibits");
+                        }
+                    } else if (s_settings.scene == LUMI_SCENE_AMBIENT) {
+                        cycle_ambient_style(now_us, "AMBIENT", AUDIO_SFX_MODE);
+                    } else {
+                        static const char *tnames[4] = { "CYAN", "AMBER GOLD", "CYBER VIOLET", "PURE WHITE" };
+                        s_settings.theme_id = (uint8_t)((s_settings.theme_id + 1) % 4);
+                        settings_nvs_save(&s_settings);
+                        if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
+                            holocore_trigger_ripple(&s_holocore, 0);
+                        }
+                        audio_sfx_play(AUDIO_SFX_MODE);
+                        show_toast(now_us, "THEME", tnames[s_settings.theme_id]);
+                    }
+                    break;
 
-            case BTN_EV_KEY3_LONG:
-                s_settings.prism_mode = (prism_mode_t)((s_settings.prism_mode + 1) % PRISM_MODE_COUNT);
-                display_co5300_set_prism_mode(s_settings.prism_mode);
-                settings_nvs_save(&s_settings);
-                audio_sfx_play(AUDIO_SFX_MODE);
-                show_toast(now_us, prism_mode_str(s_settings.prism_mode),
-                           s_settings.prism_mode == PRISM_MODE_DIRECT ? "Touch unlocked" : "Touch locked");
-                break;
+                case BTN_EV_KEY3_DOUBLE:
+                    s_hud_until_us = 0;
+                    s_toast_until_us = 0;
+                    ondevice_ui_open_picker(&s_ui, s_settings.scene, now_us);
+                    audio_sfx_play(AUDIO_SFX_MODE);
+                    break;
 
-            case BTN_EV_BOOT_SHORT: {
-                s_settings.brightness = next_brightness_preset(s_settings.brightness);
-                display_co5300_set_brightness(s_settings.brightness);
-                settings_nvs_save(&s_settings);
-                audio_sfx_play(AUDIO_SFX_BRIGHT);
-                char bstr[24];
-                snprintf(bstr, sizeof(bstr), "%s (%u%%)",
-                         brightness_label(s_settings.brightness),
-                         (unsigned)(s_settings.brightness * 100 / 255));
-                show_toast(now_us, "BRIGHTNESS", bstr);
-                break;
-            }
+                case BTN_EV_KEY3_LONG:
+                    s_hud_until_us = 0;
+                    s_toast_until_us = 0;
+                    ondevice_ui_open_settings(&s_ui, now_us);
+                    audio_sfx_play(AUDIO_SFX_MODE);
+                    break;
 
-            case BTN_EV_BOOT_LONG:
-                if (wifi_web_is_active()) {
-                    wifi_web_stop();
-                    s_wifi_card_until_us = 0;
-                    show_toast(now_us, "WI-FI OFF", "Power saving mode");
-                } else {
-                    show_toast(now_us, "STARTING WI-FI...", NULL);
-                    gfx_render_toast(fb, "STARTING WI-FI...", NULL);
-                    display_co5300_flush(fb);
-                    wifi_web_start();
-                    now_us = esp_timer_get_time();
-                    s_wifi_card_until_us = now_us + WIFI_CARD_SHOW_US;
+                case BTN_EV_BOOT_SHORT: {
+                    s_settings.brightness = next_brightness_preset(s_settings.brightness);
+                    display_co5300_set_brightness(s_settings.brightness);
+                    settings_nvs_save(&s_settings);
+                    audio_sfx_play(AUDIO_SFX_BRIGHT);
+                    char bstr[24];
+                    snprintf(bstr, sizeof(bstr), "%s (%u%%)",
+                             brightness_label(s_settings.brightness),
+                             (unsigned)(s_settings.brightness * 100 / 255));
+                    show_toast(now_us, "BRIGHTNESS", bstr);
+                    break;
                 }
-                break;
 
-            default:
-                break;
+                case BTN_EV_BOOT_LONG:
+                    req_toggle_wifi = true;
+                    break;
+
+                default:
+                    break;
+            }
+        }
+
+        if (req_toggle_wifi) {
+            if (wifi_web_is_active()) {
+                wifi_web_stop();
+                s_wifi_card_until_us = 0;
+                show_toast(now_us, "WI-FI OFF", "Power saving mode");
+            } else {
+                show_toast(now_us, "STARTING WI-FI...", NULL);
+                gfx_render_toast(fb, "STARTING WI-FI...", NULL);
+                display_co5300_flush(fb);
+                wifi_web_start();
+                now_us = esp_timer_get_time();
+                s_wifi_card_until_us = now_us + WIFI_CARD_SHOW_US;
+            }
         }
 
         /* 4. Poll IMU tap & CST9220 touch when awake */
-        if (!display_co5300_is_asleep()) {
+        if (!display_co5300_is_asleep() && !ondevice_ui_is_open(&s_ui)) {
             if (s_settings.tap_enabled && imu_qmi8658_poll_tap(now_us, s_settings.tap_sensitivity)) {
-                if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
+                if (s_settings.scene == LUMI_SCENE_JELLYFISH || s_settings.scene == LUMI_SCENE_FLAME) {
+                    s_tap_pending = true;
+                    audio_sfx_play(AUDIO_SFX_TAP);
+                } else if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
                     holocore_trigger_ripple(&s_holocore, 0);
                     audio_sfx_play(AUDIO_SFX_TAP);
                 } else if (s_settings.scene == LUMI_SCENE_AMBIENT) {
@@ -409,12 +469,15 @@ void app_main(void) {
         }
 
         if (display_co5300_is_asleep()) {
-            if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
+            if (s_settings.scene == LUMI_SCENE_HOLOCORE ||
+                s_settings.scene == LUMI_SCENE_JELLYFISH ||
+                s_settings.scene == LUMI_SCENE_FLAME) {
                 audio_mic_state_t mic_wake;
                 audio_mic_get_state(&mic_wake);
                 if (mic_wake.peak_pulse > 0.85f) {
                     display_co5300_wake();
                     s_manual_wake = true;
+                    s_fade_start_us = now_us;
                     holocore_trigger_ripple(&s_holocore, 0);
                     continue;
                 }
@@ -434,7 +497,37 @@ void app_main(void) {
             if (dt_sec < 0.005f || dt_sec > 0.15f) dt_sec = 0.04f;
             last_frame_us = now_us;
 
-            if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
+            bool tap_now = s_tap_pending;
+            s_tap_pending = false;
+
+            if (s_settings.scene == LUMI_SCENE_JELLYFISH && s_jelly) {
+                audio_mic_state_t mic;
+                audio_mic_get_state(&mic);
+                jellyfish_input_t jin = {
+                    .mic_energy  = mic.energy,
+                    .mic_bass    = mic.bass,
+                    .mic_pan     = mic.pan,
+                    .mic_pulse   = mic.peak_pulse,
+                    .mic_blow    = mic.blow,
+                    .tap_trigger = tap_now,
+                    .palette_id  = s_settings.theme_id,
+                    .rtc         = &rtc,
+                };
+                jellyfish_step_and_render(s_jelly, fb, dt_sec, t_sec, &jin);
+                period_us = 40000; /* 25 fps */
+            } else if (s_settings.scene == LUMI_SCENE_FLAME && s_flame) {
+                audio_mic_state_t mic;
+                audio_mic_get_state(&mic);
+                flame_input_t fin = {
+                    .mic_blow    = mic.blow,
+                    .mic_energy  = mic.energy,
+                    .mic_pan     = mic.pan,
+                    .tap_trigger = tap_now || (mic.peak_pulse > 0.80f),
+                    .chem_id     = s_settings.theme_id,
+                };
+                flame_step_and_render(s_flame, fb, dt_sec, t_sec, &fin);
+                period_us = 40000; /* 25 fps */
+            } else if (s_settings.scene == LUMI_SCENE_HOLOCORE) {
                 audio_mic_state_t mic;
                 audio_mic_get_state(&mic);
                 float ix = 0.0f, iy = 0.0f, iz = 0.0f;
@@ -471,8 +564,17 @@ void app_main(void) {
                 period_us = 40000; /* 25 fps smooth vector standby */
             }
 
-            /* Overlays */
-            if (now_us < s_wifi_card_until_us && wst.active) {
+            /* Smooth 260ms optical fade-in after switching exhibits */
+            int64_t fade_dt = now_us - s_fade_start_us;
+            if (fade_dt >= 0 && fade_dt < 260000LL) {
+                uint8_t ffac = (uint8_t)((fade_dt * 255LL) / 260000LL);
+                gfx_scale_brightness(fb, ffac);
+            }
+
+            /* Overlays: On-device zero-web UI takes priority */
+            if (ondevice_ui_is_open(&s_ui)) {
+                ondevice_ui_render(fb, &s_ui, &s_settings, wst.active);
+            } else if (now_us < s_wifi_card_until_us && wst.active) {
                 gfx_render_wifi_card(fb, wst.ap_mode, wst.ssid, wst.ip);
             } else if (now_us < s_hud_until_us) {
                 hud_info_t hi = {
