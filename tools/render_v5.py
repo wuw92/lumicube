@@ -78,12 +78,12 @@ def main():
     build_gif(OUT / "jelly_frames.bin", OUT / "jellyfish_demo.gif")
 
     build_sheet([
-        ("1. LumiWisp / Calm",                  OUT / "flame_1_burn.raw"),
-        ("2. Dodging a draft / Spark burst",    OUT / "flame_2_blow.raw"),
-        ("3. Blown out / Ember heart",          OUT / "flame_3_smoke.raw"),
-        ("4. Curious / Listening to the left",  OUT / "flame_4_cyan.raw"),
-        ("5. Rekindled / Wide awake",           OUT / "flame_5_ignite.raw"),
-        ("6. Sleepy / 23:00",                   OUT / "flame_6_sleep.raw"),
+        ("1. Amber 3D Helical Fire Vortex",        OUT / "flame_1_amber.raw"),
+        ("2. Wind-Bent 3D Draft + Spark Shear",    OUT / "flame_2_draft.raw"),
+        ("3. Blown-Out 3D Smoke + Fresnel Ember",  OUT / "flame_3_smoke.raw"),
+        ("4. Spirit Cyan 3D Vortex",               OUT / "flame_4_cyan.raw"),
+        ("5. Amethyst 3D Vortex",                  OUT / "flame_5_amethyst.raw"),
+        ("6. Converging 3D Spark Re-Ignition",     OUT / "flame_6_ignite.raw"),
     ], OUT / "flame_sheet.png")
     build_gif(OUT / "flame_frames.bin", OUT / "flame_demo.gif")
 

@@ -62,7 +62,7 @@ static void check_sound(sound_t sound, int earliest_ms, int latest_ms) {
             flame_input_t in = { .mic_blow = state.blow, .mic_energy = state.energy };
             flame_step_and_render(&flame, fb, 0.048f, k * 0.016f, &in);
             if ((sound == LIGHT_BREEZE || sound == PUFF) && k == 5)
-                assert(flame.mood == WISP_DODGING && flame.wind_x > 0.3f);
+                assert(flame.wind_x > 0.3f && flame.vortex_spin > 1.05f);
             assert((flame.mode == FLAME_STATE_EXTINGUISHED) == (trigger_ms != 0));
         }
     }
@@ -75,43 +75,82 @@ static void check_sound(sound_t sound, int earliest_ms, int latest_ms) {
     assert(flame.mode == FLAME_STATE_BURNING);
 }
 
-static void check_wisp(void) {
-    rtc_time_t rtc = { .valid = false, .hour = 23 };
-    flame_input_t in = { .rtc = &rtc };
+static void assert_pure_black_corners(void) {
+    assert(fb[0] == 0);
+    assert(fb[479] == 0);
+    assert(fb[479 * 480] == 0);
+    assert(fb[480 * 480 - 1] == 0);
+}
+
+static int count_lit_pixels(int x0, int y0, int x1, int y1) {
+    int n = 0;
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x)
+            if (fb[y * 480 + x] != 0) ++n;
+    return n;
+}
+
+static void check_vortex_3d(void) {
+    rtc_time_t rtc = { .valid = true, .hour = 14 };
+    flame_input_t in = { .rtc = &rtc, .chem_id = 0 };
     flame_init(&flame);
-    flame_step_and_render(&flame, fb, 0.05f, 0, &in);
-    assert(flame.mood == WISP_CALM);
-    rtc.valid = true;
-    flame_step_and_render(&flame, fb, 0.05f, 0.05f, &in);
-    assert(flame.mood == WISP_SLEEPY);
-    rtc.hour = 5;
-    flame_step_and_render(&flame, fb, 0.05f, 0.10f, &in);
-    assert(flame.mood == WISP_SLEEPY);
-    in.mic_energy = 0.4f;
-    in.mic_pan = -0.8f;
-    flame_step_and_render(&flame, fb, 0.05f, 0.15f, &in);
-    assert(flame.mood == WISP_CURIOUS && flame.gaze_x < 0);
+
+    /* 1. Steady burning 3D vortex across all 3 chemistries */
+    for (uint8_t c = 0; c < 3; ++c) {
+        in.chem_id = c;
+        for (int i = 0; i < 8; ++i)
+            flame_step_and_render(&flame, fb, 0.04f, (c * 8 + i) * 0.04f, &in);
+        assert(flame.mode == FLAME_STATE_BURNING);
+        assert_pure_black_corners();
+        assert(count_lit_pixels(120, 80, 360, 400) > 6000);
+    }
+
+    /* 2. Wind-sheared draft bends 3D vortex, accelerates spin, and boosts flare */
+    in.chem_id = 0;
+    in.mic_blow = 0.45f;
     in.mic_pan = 0.8f;
-    flame_step_and_render(&flame, fb, 0.05f, 0.20f, &in);
-    assert(flame.gaze_x > 0);
-    in.mic_blow = 0.35f;
-    flame_step_and_render(&flame, fb, 0.05f, 0.25f, &in);
-    assert(flame.mood == WISP_DODGING && flame.flare > 0);
-    float burst = flame.flare;
-    flame_step_and_render(&flame, fb, 0.05f, 0.30f, &in);
-    assert(flame.flare < burst);
-    rtc.hour = 6;
-    in.mic_blow = in.mic_energy = 0;
-    flame_step_and_render(&flame, fb, 0.05f, 0.35f, &in);
-    assert(flame.mood == WISP_CALM);
-    flame_extinguish(&flame);
+    for (int i = 0; i < 10; ++i)
+        flame_step_and_render(&flame, fb, 0.04f, 1.0f + i * 0.04f, &in);
+    assert(flame.mode == FLAME_STATE_BURNING);
+    assert(flame.wind_x > 0.9f);
+    assert(flame.vortex_spin > 1.4f);
+    assert(flame.flare > 0.3f);
+    assert_pure_black_corners();
+
+    /* 3. Blow-out collapses into 3D spiraling smoke + pulsing Fresnel ember orb */
+    in.mic_blow = 0.85f;
+    flame_step_and_render(&flame, fb, 0.04f, 1.5f, &in);
+    assert(flame.mode == FLAME_STATE_EXTINGUISHED);
+    float e0 = flame.ember_glow;
+    in.mic_blow = 0.0f;
+    for (int i = 0; i < 25; ++i)
+        flame_step_and_render(&flame, fb, 0.04f, 1.54f + i * 0.04f, &in);
+    assert(flame.mode == FLAME_STATE_EXTINGUISHED);
+    assert(flame.ember_glow < e0);
+    assert(flame.smoke_rise > 0.5f);
+    assert(count_lit_pixels(210, 330, 270, 385) > 200); /* 3D ember orb */
+    assert(count_lit_pixels(150, 90, 330, 320) > 800);  /* 3D spiraling smoke */
+    assert_pure_black_corners();
+
+    /* 4. Tap rekindling triggers converging 3D sparks + bloom, then settles */
     in.tap_trigger = true;
-    flame_step_and_render(&flame, fb, 0.05f, 0.40f, &in);
-    assert(flame.mood == WISP_IGNITING);
+    flame_step_and_render(&flame, fb, 0.04f, 2.60f, &in);
+    assert(flame.mode == FLAME_STATE_BURNING);
+    assert(flame.ignite_flash > 0.8f);
     in.tap_trigger = false;
-    for (int i = 1; i < 15; ++i) flame_step_and_render(&flame, fb, 0.05f, 0.40f + i * 0.05f, &in);
-    assert(flame.mood == WISP_CALM);
-    puts("PASS: LumiWisp RTC boundaries, sound tracking, gust priority, spark burst, rekindling");
+    for (int i = 0; i < 24; ++i)
+        flame_step_and_render(&flame, fb, 0.04f, 2.64f + i * 0.04f, &in);
+    assert(flame.mode == FLAME_STATE_BURNING);
+    assert(flame.ignite_flash == 0.0f);
+    assert_pure_black_corners();
+
+    /* 5. Late-night RTC calm smoothly eases vortex spin without breaking flame */
+    rtc.hour = 23;
+    for (int i = 0; i < 30; ++i)
+        flame_step_and_render(&flame, fb, 0.04f, 3.60f + i * 0.04f, &in);
+    assert(flame.night_calm > 0.7f);
+    assert(flame.vortex_spin < 0.95f);
+    puts("PASS: 3D vortex chemistries, wind shear, 3D smoke + ember, converging tap re-ignite, RTC calm");
 }
 
 int main(void) {
@@ -121,7 +160,7 @@ int main(void) {
     check_sound(BUFFET, 176, 288);
     check_sound(OPPOSITE_PHASE, 176, 288);
     check_sound(STRONG_BLOW, 176, 192);
-    check_wisp();
+    check_vortex_3d();
     puts("PASS: room, speech, chatter, sibilants, fan, clap, puff, breeze, gaps, elevated floor, "
          "medium breath, 32 ms flutter, low-band buffet, opposite phase, strong blow, tap ignite");
 }

@@ -72,7 +72,7 @@ static void sim_jellyfish(const char *out_dir) {
 }
 
 static void sim_flame(const char *out_dir) {
-    flame_state_t st;
+    static flame_state_t st;
     flame_init(&st);
 
     char path[256];
@@ -90,37 +90,50 @@ static void sim_flame(const char *out_dir) {
     for (int f = 0; f < 300; f++) {
         float t = (35 + f) * dt;
         flame_input_t in = { .rtc = &rtc };
-        if (f >= 72 && f < 115) {
-            in.mic_pan = 0.8f;
-            in.mic_blow = (f < 104) ? 0.42f : 0.85f;
-        } else if (f == 160) {
-            in.tap_trigger = true;
-        } else if (f >= 198 && f < 248) {
+        if (f < 55) {
+            /* 1. Amber 3D Helical Fire Vortex */
+            in.chem_id = 0;
+            in.mic_energy = 0.08f;
+        } else if (f < 105) {
+            /* 2. Wind-Bent Draft + Spark Shear -> Blow-out at f=96 */
+            in.chem_id = 0;
+            in.mic_pan = 0.85f;
+            in.mic_blow = (f < 96) ? 0.48f : 0.86f;
+        } else if (f < 158) {
+            /* 3. Blown-Out 3D Spiraling Smoke + Fresnel Ember Orb */
+            in.chem_id = 0;
+        } else if (f < 200) {
+            /* 6. Converging 3D Golden Spark Re-Ignition */
+            in.chem_id = 0;
+            if (f == 158) in.tap_trigger = true;
+        } else if (f < 250) {
+            /* 4. Spirit Cyan 3D Vortex */
             in.chem_id = 1;
-            in.mic_energy = 0.35f;
-            in.mic_pan = f < 222 ? -0.9f : 0.9f;
-        } else if (f >= 248) {
-            rtc.hour = 23;
+            in.mic_energy = 0.25f;
+        } else {
+            /* 5. Amethyst 3D Vortex */
+            in.chem_id = 2;
+            in.mic_energy = 0.22f;
         }
 
         flame_step_and_render(&st, s_fb, dt, t, &in);
         if ((f & 1) == 0) fwrite(s_fb, 2, 480 * 480, fanim);
 
-        if (f == 20)  { snprintf(path, sizeof(path), "%s/flame_1_burn.raw", out_dir); dump_raw(path); }
-        if (f == 76)  { snprintf(path, sizeof(path), "%s/flame_2_blow.raw", out_dir); dump_raw(path); }
-        if (f == 142) { snprintf(path, sizeof(path), "%s/flame_3_smoke.raw", out_dir); dump_raw(path); }
-        if (f == 212) { snprintf(path, sizeof(path), "%s/flame_4_cyan.raw", out_dir); dump_raw(path); }
-        if (f == 168) { snprintf(path, sizeof(path), "%s/flame_5_ignite.raw", out_dir); dump_raw(path); }
-        if (f == 272) { snprintf(path, sizeof(path), "%s/flame_6_sleep.raw", out_dir); dump_raw(path); }
+        if (f == 24)  { snprintf(path, sizeof(path), "%s/flame_1_amber.raw", out_dir);    dump_raw(path); }
+        if (f == 78)  { snprintf(path, sizeof(path), "%s/flame_2_draft.raw", out_dir);    dump_raw(path); }
+        if (f == 138) { snprintf(path, sizeof(path), "%s/flame_3_smoke.raw", out_dir);    dump_raw(path); }
+        if (f == 228) { snprintf(path, sizeof(path), "%s/flame_4_cyan.raw", out_dir);     dump_raw(path); }
+        if (f == 278) { snprintf(path, sizeof(path), "%s/flame_5_amethyst.raw", out_dir); dump_raw(path); }
+        if (f == 163) { snprintf(path, sizeof(path), "%s/flame_6_ignite.raw", out_dir);   dump_raw(path); }
     }
     fclose(fanim);
-    printf("Simulated 300 LumiWisp frames\n");
+    printf("Simulated 300 3D Vortex Flame frames\n");
 }
 
 static void sim_ui(const char *out_dir) {
     char path[256];
-    jellyfish_state_t jst; jellyfish_init(&jst);
-    flame_state_t fst; flame_init(&fst);
+    static jellyfish_state_t jst; jellyfish_init(&jst);
+    static flame_state_t fst; flame_init(&fst);
     rtc_time_t rtc = { .valid = true, .year = 2026, .month = 12, .day = 20, .hour = 21, .minute = 42, .second = 18 };
     battery_status_t bat = { .valid = true, .percent = 86, .charging = false };
     lumi_settings_t cfg;
