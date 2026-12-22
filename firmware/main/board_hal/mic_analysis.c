@@ -5,11 +5,32 @@ static float unit(float v) {
     return fminf(1, fmaxf(0, v));
 }
 
+/* Fan hum and voiced chatter can carry hiss too. Average down to 4 kHz to
+ * expose repeating waveforms at 125-333 Hz under the broadband noise. */
+static bool periodic(const int16_t *channel, int frames, float dc) {
+    float mono[64];
+    int n = frames < 256 ? frames / 4 : 64;
+    for (int i = 0; i < n; ++i) {
+        const int16_t *p = channel + 8 * i;
+        mono[i] = (p[0] + p[2] + p[4] + p[6]) * 0.25f - dc;
+    }
+    for (int lag = 12; lag <= n / 2; ++lag) {
+        float cross = 0, energy = 0;
+        for (int i = lag; i < n; ++i) {
+            float a = mono[i], b = mono[i - lag];
+            cross += a * b;
+            energy += a * a + b * b;
+        }
+        if (2 * cross > 0.60f * energy) return true;
+    }
+    return false;
+}
+
 audio_mic_state_t mic_analyze(mic_analysis_t *d, const int16_t *pcm, int frames) {
     float power[2] = {0}, bass[2] = {0}, high[2] = {0};
     for (int i = 0; i < frames; ++i) {
         for (int c = 0; c < 2; ++c) {
-            float sample = *pcm++;
+            float sample = pcm[2 * i + c];
             d->dc[c] += 0.006f * (sample - d->dc[c]);
             float x = sample - d->dc[c];
             /* ~260 Hz low band for beat envelope; first-difference isolates >2 kHz breath turbulence. */
@@ -38,13 +59,18 @@ audio_mic_state_t mic_analyze(mic_analysis_t *d, const int16_t *pcm, int frames)
     float pan = above > 0.08f ? (right - left) * 2.4f / (left + right) : 0;
     s->pan += 0.2f * (fminf(1, fmaxf(-1, pan)) - s->pan);
 
-    /* Voiced sounds lack hiss; isolated sibilants lack low-band buffeting. */
-    bool turbulent = hiss > rms * 0.28f && low > rms * 0.055f;
-    bool strong = turbulent && rms > fmaxf(480.0f, d->floor_rms * 4.2f) && hiss > 140.0f;
-    /* At 16 kHz, 0.70 takes ~400 ms to reach; gaps discharge nearly 3x faster.
-     * Light drafts bend the flame without pre-charging the blow-out timer. */
-    d->sustained_wind = unit(d->sustained_wind + frames * (strong ? 1.0f / 9120.0f : -1.0f / 3200.0f));
-    float draft = turbulent ? unit((rms - d->floor_rms * 2.2f) / 380.0f) * 0.42f : 0.0f;
-    s->blow = fmaxf(draft, d->sustained_wind);
+    /* The ADC high-pass can strip bass from airy breath; close puffs can be mostly bass. */
+    bool bass_rich = low > rms * 0.30f;
+    bool airy = hiss > rms * 0.21f && hiss > 55.0f;
+    bool buffet = bass_rich && hiss > rms * 0.14f && hiss > 45.0f;
+    bool draft = (airy || buffet) && rms > fmaxf(150.0f, d->floor_rms * 2.0f);
+    if (draft && bass_rich && periodic(pcm + c, frames, d->dc[c])) draft = false;
+    bool sustained = draft && rms > fmaxf(230.0f, d->floor_rms * 2.8f);
+    /* At 16 kHz, reach 0.70 in ~250 ms (down to ~170 ms for strong blows). */
+    float boost = 1.0f + 0.5f * unit((rms - 400.0f) / 600.0f);
+    float rate = sustained ? boost / 5800.0f : -1.0f / 6400.0f;
+    d->sustained_wind = unit(d->sustained_wind + frames * rate);
+    float bend = draft ? 0.42f * unit(rms / 340.0f) : 0.0f;
+    s->blow = fmaxf(bend, d->sustained_wind);
     return *s;
 }
